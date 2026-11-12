@@ -72,6 +72,10 @@
             local current = vim.lsp.inlay_hint.is_enabled()
             vim.lsp.inlay_hint.enable(not current)
           end, { desc = 'Toggle Inlay Hints' })
+
+          vim.keymap.set('n', '<leader>f', function()
+            vim.lsp.buf.format({ async = true })
+          end, { desc = 'Code Format' })
         '';
       }
     ];

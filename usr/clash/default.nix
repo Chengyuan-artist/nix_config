@@ -7,6 +7,7 @@
 
   home.packages = [
     pkgs.mihomo
+    pkgs.yq-go
   ];
 
   systemd.user.services.clash = {

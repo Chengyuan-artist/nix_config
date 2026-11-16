@@ -9,7 +9,7 @@
     # python
     {programs.neovim={initLua="vim.lsp.enable('pyright')\n";extraPackages=[pkgs.pyright];};}
     # veryl
-    {programs.neovim={initLua="vim.lsp.enable('veryl_ls')\n";extraPackages=[pkgs.veryl];};}
+    {programs.neovim={initLua="vim.lsp.enable('veryl_ls')\n";};}
     # verilog / systemverilog
     {programs.neovim={initLua="vim.lsp.enable('verible')\n";extraPackages=[pkgs.verible];};}
     # emmylua

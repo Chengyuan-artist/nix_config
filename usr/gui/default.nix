@@ -1,6 +1,6 @@
 { ... }: {
   imports = [
     ./kitty.nix
-    ./dux-shell.nix
+    #./dux-shell.nix
   ];
 }

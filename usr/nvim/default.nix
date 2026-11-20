@@ -10,6 +10,7 @@
       set expandtab
       set tabstop=2
       set shiftwidth=2
+      iabbrev <expr> ddate strftime('[edit at %Y-%m-%d]')
     '';
 
     initLua = /*lua*/ ''

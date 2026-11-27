@@ -7,20 +7,24 @@
 #   * （幻灯片里）图片多了非常卡，会显示不出来
 #   * 排版有问题，总有错位，issues说解决了，我这里用的最新版，仍然部分有问题
 #   * 结论，不如用MarkdownPreview或snacks-nvim/image
-{ pkgs, ... }: {
+{ pkgs, ... }:
+let
+  tex = pkgs.texlive.combine {
+    inherit (pkgs.texlive)
+      scheme-basic
+      standalone
+      varwidth
+      preview
+      mathtools
+      xcolor
+    ;
+  };
+in {
   programs.neovim = {
+    # extraPackages appends to PATH; prefer this complete TeX over the host installation.
+    extraWrapperArgs = [ "--prefix" "PATH" ":" "${tex}/bin" ];
     extraPackages = [
-      # for drawing math.tex as images
-      # TODO: Is math disabled?
-      #(pkgs.texlive.combine {
-      #  inherit (pkgs.texlive)
-      #  scheme-basic
-      #  standalone
-      #  varwidth
-      #  preview
-      #  mathtools
-      #  xcolor
-      #;})
+      tex
       pkgs.ghostscript
       pkgs.imagemagick
     ];

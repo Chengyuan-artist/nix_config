@@ -4,6 +4,7 @@
     ./nvim-ext
     ./yazi.nix
     # ./pages-ci.nix
+    ./fzf.nix
     ./gui
   ];
   home.packages = [

@@ -4,6 +4,7 @@
     ./nvim-ext
     ./yazi.nix
     # ./pages-ci.nix
+    ./pi-web-ingress.nix
     ./fzf.nix
     ./gui
   ];

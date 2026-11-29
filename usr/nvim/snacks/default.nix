@@ -1,7 +1,7 @@
 { pkgs, ... }: {
   imports = [
     ./picker/config.nix
-    ./image/config.nix
+    #./image/config.nix
   ];
   programs.neovim = {
     plugins = [{

@@ -25,6 +25,10 @@
       };
       home.packages = [ pkgs.emmylua-check ];
     }
+    # typos
+    {programs.neovim={initLua="vim.lsp.enable('typos_lsp')\n";extraPackages=[pkgs.typos-lsp];};}
+    # language checker
+    {programs.neovim={initLua="vim.lsp.enable('harper_ls')\n";extraPackages=[pkgs.harper];};}
   ];
   programs.neovim = {
     plugins = [

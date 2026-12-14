@@ -1,6 +1,7 @@
 { pkgs, ... }: {
   imports = [
     ./picker/config.nix
+    ./lazygit/config.nix
     #./image/config.nix
   ];
   programs.neovim = {
@@ -12,6 +13,7 @@
           ${import ./scroll/lua.nix}
           ${import ./picker/lua.nix}
           ${import ./image/lua.nix}
+          ${import ./lazygit/lua.nix}
         })
       '';
     }];

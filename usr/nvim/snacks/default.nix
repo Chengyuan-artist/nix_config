@@ -6,7 +6,12 @@
   ];
   programs.neovim = {
     plugins = [{
-      plugin = pkgs.vimPlugins.snacks-nvim;
+      plugin = pkgs.vimPlugins.snacks-nvim.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./picker/git-log/commit-metadata-and-push-status.patch
+          ./picker/git-log/commit-message.patch
+        ];
+      });
       type = "lua";
       config = /*lua*/ ''
         require("snacks").setup({
@@ -15,6 +20,7 @@
           ${import ./image/lua.nix}
           ${import ./lazygit/lua.nix}
         })
+        ${import ./picker/git-log/lua.nix}
       '';
     }];
   };

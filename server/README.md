@@ -27,6 +27,7 @@ Caddy 自动申请和续期 HTTPS 证书；80 用于证书验证和跳转 HTTPS�
 ## 2. 服务器准备与密钥
 
 把本仓库修改同步到 aliyunsz 的 `~/.config/nixpkgs` 后，在服务器以 zcy 执行。
+若希望服务器直接从 Cachix 拉取 `mihomo-tui` 等自建包（避免在 VPS 本地编译 Rust），先按根目录 `README.md` 的 Cachix 章节在服务器 `/etc/nix/nix.conf` 写入 `extra-substituters` / `extra-trusted-public-keys` 并重启 `nix-daemon`。
 密钥文件不进入 Git 或 Nix store。不要覆盖已有 secrets.env：storage 加密密钥丢失
 会导致已注册 TOTP 等加密数据无法恢复。
 

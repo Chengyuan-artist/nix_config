@@ -18,6 +18,7 @@
     pkgs.lazygit
     pkgs.npins
     pkgs.yq-go
+    pkgs.cachix
   ];
 
   # https://home-manager.dev/manual/26.05/index.xhtml#sec-usage-gpu-sudo

@@ -8,6 +8,8 @@
 
   yaml = pkgs.formats.yaml {};
 in {
+  cachix_packages = [ mihomo-tui ];
+
   home.packages = [
     pkgs.mihomo
     mihomo-tui

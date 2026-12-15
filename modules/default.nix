@@ -1,5 +1,6 @@
 { lib, ... }: {
   imports = [
+    ./cachix-push.nix
     ./syncthing-gist-ignore.nix
   ];
   options = {

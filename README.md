@@ -39,6 +39,26 @@ vim ~/.config/home-manager/home.nix
 home-manager switch
 ```
 
+## Cachix 二进制缓存
+
+自定义包（如 `mihomo-tui`）已通过 `modules/cachix-push.nix` 登记到 `cachix_packages`。在 [cachix.org](https://app.cachix.org) 创建缓存后按以下三步启用：
+
+1. 在 `modules/cachix-push.nix` 中将 `cachix_name` 的默认值改为你的缓存名。
+2. 在任一推送机生成凭据并放入 Syncthing 同步目录（`home-manager switch` 会以 out-of-store 软链暴露到 `~/.config/cachix/cachix.dhall`，不会将密钥复制进 `/nix/store`）：
+   ```bash
+   install -d -m 700 ~/Gist/cachix
+   cachix -c ~/Gist/cachix/cachix.dhall authtoken --stdin
+   chmod 600 ~/Gist/cachix/cachix.dhall
+   ```
+3. 在每台需要**拉取**缓存的机器上以 root 追加 `/etc/nix/nix.conf` 并重启 `nix-daemon`（非 NixOS 下仅写 `~/.config/nix/nix.conf` 会被 daemon 忽略）：
+   ```ini
+   extra-substituters = https://<cache-name>.cachix.org
+   extra-trusted-public-keys = <cache-name>.cachix.org-1:<PUBLIC_KEY>
+   ```
+   ```bash
+   sudo systemctl restart nix-daemon
+   ```
+
 ## Archlinux配置
 
 完成archlinux的基本安装，参考[archwiki](https://wiki.archlinux.org/title/Installation_guide)。

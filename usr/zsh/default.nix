@@ -54,6 +54,9 @@
 
       # To allow unfree nix packages
       export NIXPKGS_ALLOW_UNFREE=1
+
+      # PATH
+      export PATH=$PATH:~/.local/bin
     '';
 
     shellAliases = {

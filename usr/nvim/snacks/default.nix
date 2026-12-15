@@ -2,6 +2,7 @@
   imports = [
     ./picker/config.nix
     ./lazygit/config.nix
+    ./terminal/config.nix
     #./image/config.nix
   ];
   programs.neovim = {

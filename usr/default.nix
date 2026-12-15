@@ -15,7 +15,6 @@
     pkgs.typst
     pkgs.drawio
     pkgs.xvfb-run
-    pkgs.lazygit
     pkgs.npins
     pkgs.yq-go
     pkgs.cachix

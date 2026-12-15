@@ -1,0 +1,21 @@
+{
+  "pins": {
+    "lazygit": {
+      "type": "GitRelease",
+      "repository": {
+        "type": "GitHub",
+        "owner": "jesseduffield",
+        "repo": "lazygit"
+      },
+      "pre_releases": false,
+      "version_upper_bound": null,
+      "release_prefix": null,
+      "submodules": false,
+      "version": "v0.66.3",
+      "revision": "b58efe501e1f20b3640a31efe9fd5dd5c92600b0",
+      "url": "https://api.github.com/repos/jesseduffield/lazygit/tarball/refs/tags/v0.66.3",
+      "hash": "sha256-L1L6ElQIGU1NgUdtDre60zGtZDScWFl8ioj/yuk/SmE="
+    }
+  },
+  "version": 7
+}

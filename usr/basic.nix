@@ -13,6 +13,7 @@
 
   imports = [
     ./nvim
+    ./lazygit
     ./clash
     ./tailscale
     ./zsh

@@ -11,6 +11,8 @@
         patches = (old.patches or [ ]) ++ [
           ./picker/git-log/commit-metadata-and-push-status.patch
           ./picker/git-log/commit-message.patch
+          ./terminal/double-esc-normal.patch
+          ./terminal/no-shell-exit-error.patch
         ];
       });
       type = "lua";

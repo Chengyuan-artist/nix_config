@@ -17,13 +17,18 @@
         return vim.fs.normalize(Snacks.git.get_root(base) or vim.fn.getcwd())
       end
 
-      vim.keymap.set("n", "<space>t", function()
+      local function toggle_buf_dir()
         Snacks.terminal.toggle(nil, { cwd = current_file_dir() or vim.fs.normalize(vim.fn.getcwd()) })
-      end, { desc = "Terminal (buffer dir)" })
+      end
 
-      vim.keymap.set("n", "<space>T", function()
+      local function toggle_project_root()
         Snacks.terminal.toggle(nil, { cwd = project_root() })
-      end, { desc = "Terminal (project root)" })
+      end
+
+      vim.keymap.set({ "n", "i", "t", "v" }, "<M-t>", toggle_buf_dir, { desc = "Terminal (buffer dir)" })
+      vim.keymap.set({ "n", "i", "t", "v" }, "<M-T>", toggle_project_root, { desc = "Terminal (project root)" })
+      vim.keymap.set("n", "<space>t", toggle_buf_dir, { desc = "Terminal (buffer dir)" })
+      vim.keymap.set("n", "<space>T", toggle_project_root, { desc = "Terminal (project root)" })
     end
   '';
 }

@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
 {
   programs.zsh = {
     enable = true;
@@ -27,7 +27,8 @@
       ZVM_INIT_MODE = "sourcing";
     };
 
-    initContent = ''
+    initContent = lib.mkMerge [
+      ''
       source ${pkgs.zsh-powerlevel10k}/share/zsh-powerlevel10k/powerlevel10k.zsh-theme
       [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
 
@@ -57,7 +58,14 @@
 
       # PATH
       export PATH=$PATH:~/.local/bin
-    '';
+
+    ''
+      (lib.mkAfter ''
+        # 确保 atuin 接管 Ctrl-R（避免被 fzf 的 zsh integration 覆盖）
+        bindkey -M viins '^R' atuin-search
+        bindkey -M emacs '^R' atuin-search
+      '')
+    ];
 
     shellAliases = {
       gst = "git status";
@@ -68,6 +76,17 @@
   programs.fzf = {
     enable = true;
     enableZshIntegration = true;
+  };
+  programs.atuin = {
+    enable = true;
+    enableZshIntegration = true;
+    flags = [
+      "--disable-up-arrow" # 保留 history-substring-search 的上方向键
+    ];
+    settings = {
+      auto_sync = false;
+      update_check = false;
+    };
   };
   programs.direnv = {
     enable = true;

@@ -36,6 +36,30 @@
           },
         }
       end
+
+      -- 默认关闭不可见字符显示
+      vim.opt.list = false
+
+      -- 自定义不可见字符的显示样式（按需删减）
+      vim.opt.listchars = {
+        space = "·",
+        tab = "» ",
+        trail = "·",
+        nbsp = "␣",
+        eol = "↵",
+      }
+
+      -- 仅在可视模式（v / V / <C-v>）下开启当前窗口的 list
+      local group = vim.api.nvim_create_augroup("VisualListChars", { clear = true })
+      vim.api.nvim_create_autocmd("ModeChanged", {
+        group = group,
+        pattern = "*",
+        callback = function()
+          local mode = vim.v.event.new_mode
+          -- \x16 对应 <C-v>（可视块模式）
+          vim.wo.list = mode:match("^[vV\x16]") ~= nil
+        end,
+      })
     '';
   };
 

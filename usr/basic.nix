@@ -39,6 +39,7 @@
         email = "1136427613@qq.com";
       };
       core.editor = "nvim";
+      url."https://github.com/".insteadOf = "git@github.com:";
     };
   };
   programs.gh.enable = true;

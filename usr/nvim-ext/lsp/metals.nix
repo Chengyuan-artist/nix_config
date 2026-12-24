@@ -37,7 +37,6 @@
           # Use mill from the system when available.
           "-Dmetals.millScript=mill"
           "-Dmetals.javaHome=${pkgs.jre}"
-          "-Dmetals.defaultBspToBuildTool=true"
         ];
       }))
       (pkgs.coursier.override { jre = pkgs.jre; })

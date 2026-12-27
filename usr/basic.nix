@@ -17,6 +17,7 @@
     ./clash
     ./tailscale
     ./zsh
+    ./pi
     ./syncthing.nix
     ../modules
   ];

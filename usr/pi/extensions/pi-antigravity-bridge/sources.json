@@ -1,0 +1,18 @@
+{
+  "pins": {
+    "estebanforge-pi-extensions": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "EstebanForge",
+        "repo": "pi-extensions"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "de12ef22472980109fb4db10c664eb79356d5e34",
+      "url": "https://github.com/EstebanForge/pi-extensions/archive/de12ef22472980109fb4db10c664eb79356d5e34.tar.gz",
+      "hash": "sha256-FkyU6qOWrZV0hxWPWxVmeeY1+JDzbTUH2FCL50z03eY="
+    }
+  },
+  "version": 7
+}

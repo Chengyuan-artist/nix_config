@@ -1,0 +1,679 @@
+--- a/src/acp/driver.ts
++++ b/src/acp/driver.ts
+@@ -28,13 +28,18 @@
+ import { redactText } from "../redact.js";
+ import { estimateTokens, synthesizeUsage } from "./usage-estimate.js";
+ import {
++	combinedIdleStretchUntilMs,
+ 	effectiveIdleTimeoutMs,
++	isScheduleToolName,
+ 	notificationStretchUntilMs,
++	parseScheduleWait,
++	refreshActiveSchedules,
+ 	type AgyUsage,
+ 	type DriverActivity,
+ 	type DriverSnapshot,
+ 	type DriverState,
+ 	type DriverTurnRequest,
++	type ScheduleWaitSpec,
+ 	type TurnDriver,
+ 	type TurnHandle,
+ 	type TurnOutcome,
+@@ -134,6 +139,11 @@
+ 	/** Absolute deadline until which idleTimeoutMin is stretched for a native
+ 	 *  `run_command` waiting on `NotificationTimeoutSeconds` (issue #64). */
+ 	idleStretchUntilMs?: number;
++	/** Active native non-daemon `schedule` timers/crons held open inside this
++	 *  turn (`tool_call` -> `tool_call_update` completed/failed). While any
++	 *  schedule is waiting, overallTimer is paused (remaining-budget semantics)
++	 *  and idleTimer stretches to cover expectedWakeMs + baseIdleMs. */
++	activeSchedules: Map<string, ScheduleWaitSpec>;
+ 	/** toolCallId → tool name + args + optional native diff (diff rides on
+ 	 *  the pending tool_call frame; updates don't repeat it). */
+ 	toolCalls: Map<string, { name: string; args: Record<string, unknown>; diff?: AcpEditDiff; mcpServer?: string }>;
+@@ -199,7 +209,7 @@
+ 		if (activity.type === "bridge_call") {
+ 			t.parks += 1;
+ 			this.#clearIdle(t);
+-			this.#pauseOverall(t);
++			this.#syncOverallPause(t);
+ 		}
+ 		this.#emit(t, activity);
+ 	}
+@@ -215,7 +225,7 @@
+ 		if (parked) {
+ 			t.parks += 1;
+ 			this.#clearIdle(t);
+-			this.#pauseOverall(t);
++			this.#syncOverallPause(t);
+ 		}
+ 		try {
+ 			return await this.#opts.onPermissionRequest!(req);
+@@ -224,7 +234,7 @@
+ 				t.parks -= 1;
+ 				if (t.parks === 0) {
+ 					this.#armIdle(t);
+-					this.#resumeOverall(t);
++					this.#syncOverallPause(t);
+ 					this.#log("unparked");
+ 				}
+ 			}
+@@ -237,7 +247,7 @@
+ 		if (t.parks > 0) t.parks -= 1;
+ 		if (t.parks === 0) {
+ 			this.#armIdle(t);
+-			this.#resumeOverall(t);
++			this.#syncOverallPause(t);
+ 			this.#log("unparked");
+ 		}
+ 	}
+@@ -571,8 +581,15 @@
+ 		const turn = this.#active;
+ 		if (!turn || turn.closed) return;
+ 		if (sessionId !== null && sessionId !== turn.sessionId) return;
+-		if (turn.idleStretchUntilMs !== undefined) {
+-			if (this.#nowMs() >= turn.idleStretchUntilMs) turn.idleStretchUntilMs = undefined;
++		const nowMs = this.#nowMs();
++		const baseIdleMs = this.#idleBudgetMs(turn);
++		if (refreshActiveSchedules(turn.activeSchedules, baseIdleMs, nowMs)) {
++			this.#syncOverallPause(turn);
++		}
++		if (turn.idleStretchUntilMs !== undefined || turn.activeSchedules.size > 0) {
++			if (turn.idleStretchUntilMs !== undefined && nowMs >= turn.idleStretchUntilMs) {
++				turn.idleStretchUntilMs = undefined;
++			}
+ 			this.#armIdle(turn);
+ 		} else if (turn.idleTimer) {
+ 			turn.idleTimer.refresh();
+@@ -621,16 +638,33 @@
+ 				const entry = { name: mapped.name, args: mapped.args, diff: mapped.diff, mcpServer: mapped.mcpServer };
+ 				turn.toolCalls.set(mapped.toolCallId, entry);
+ 				if (!mapped.mcpServer) {
+-					const stretchUntil = notificationStretchUntilMs(mapped.args, this.#nowMs());
++					const stretchUntil = notificationStretchUntilMs(mapped.args, nowMs);
+ 					if (stretchUntil !== undefined) {
+ 						turn.idleStretchUntilMs = Math.max(turn.idleStretchUntilMs ?? 0, stretchUntil);
+ 						this.#armIdle(turn);
+ 					}
++					if (isScheduleToolName(mapped.name)) {
++						const existingSchedule = turn.activeSchedules.get(mapped.toolCallId);
++						if (!existingSchedule || existingSchedule.kind === "unknown") {
++							const spec = parseScheduleWait(mapped.args, nowMs);
++							if (spec) {
++								turn.activeSchedules.set(mapped.toolCallId, spec);
++								this.#log("schedule-wait", {
++									toolCallId: mapped.toolCallId,
++									kind: spec.kind,
++									waitSec: Math.round(Math.max(0, spec.expectedWakeMs - nowMs) / 1000),
++								});
++								this.#syncOverallPause(turn);
++								this.#armIdle(turn);
++							}
++						}
++					}
+ 				}
+ 				this.#emit(turn, { type: "tool_start", name: mapped.name, args: mapped.args, mcpServer: mapped.mcpServer, toolCallId: mapped.toolCallId });
+ 				return;
+ 			}
+ 			case "tool_done": {
++				let matchedId = mapped.toolCallId;
+ 				let entry = turn.toolCalls.get(mapped.toolCallId);
+ 				if (!entry && turn.toolCalls.size === 1) {
+ 					// The server can finish an approved tool under a different id.
+@@ -638,10 +672,19 @@
+ 					// tools, guessing would attach an edit diff to the wrong file.
+ 					// Residual: an unrelated done with an unknown id still pairs
+ 					// with the pending entry; strictly better than guessing ANY id.
+-					entry = turn.toolCalls.values().next().value;
++					const first = turn.toolCalls.entries().next().value;
++					if (first) {
++						matchedId = first[0];
++						entry = first[1];
++					}
+ 					turn.toolCalls.clear();
+ 				}
+ 				turn.toolCalls.delete(mapped.toolCallId);
++				if (turn.activeSchedules.delete(matchedId)) {
++					this.#log("schedule-wake", { toolCallId: matchedId, remaining: turn.activeSchedules.size });
++					this.#syncOverallPause(turn);
++					this.#armIdle(turn);
++				}
+ 				const name = entry?.name ?? "tool";
+ 				const args = entry?.args ?? {};
+ 				// Native diff from the stored tool_call frame; the update's own
+@@ -652,6 +695,11 @@
+ 			case "tool_error": {
+ 				const entry = turn.toolCalls.get(mapped.toolCallId);
+ 				turn.toolCalls.delete(mapped.toolCallId);
++				if (turn.activeSchedules.delete(mapped.toolCallId)) {
++					this.#log("schedule-error", { toolCallId: mapped.toolCallId, remaining: turn.activeSchedules.size });
++					this.#syncOverallPause(turn);
++					this.#armIdle(turn);
++				}
+ 				const name = entry?.name ?? "tool";
+ 				// Only native failures feed the silent-failure note: bridge tool
+ 				// errors are pi's own parking surface (the provider already surfaces
+@@ -838,6 +886,7 @@
+ 			parks: 0,
+ 			overallDeadline: null,
+ 			overallRemainingMs: null,
++			activeSchedules: new Map(),
+ 			toolCalls: new Map(),
+ 			sawToolError: false,
+ 			lastToolError: null,
+@@ -859,6 +908,18 @@
+ 		return Date.now();
+ 	}
+ 
++	#isOverallPaused(turn: ActiveTurn): boolean {
++		return turn.parks > 0 || turn.activeSchedules.size > 0;
++	}
++
++	#syncOverallPause(turn: ActiveTurn): void {
++		if (this.#isOverallPaused(turn)) {
++			this.#pauseOverall(turn);
++		} else {
++			this.#resumeOverall(turn);
++		}
++	}
++
+ 	#armOverall(turn: ActiveTurn): void {
+ 		const budget = this.#overallBudgetMs(turn);
+ 		if (turn.overallTimer) clearTimeout(turn.overallTimer);
+@@ -867,9 +928,9 @@
+ 		// budget; kickIdle() resumes the timer on unpark. A stale non-null
+ 		// deadline here would make the next #pauseOverall recompute the
+ 		// remaining budget against a wall-clock instant that never ran.
+-		if (turn.parks > 0) {
++		if (this.#isOverallPaused(turn)) {
+ 			turn.overallDeadline = null;
+-			turn.overallRemainingMs = budget;
++			turn.overallRemainingMs = budget > 0 ? budget : null;
+ 			return;
+ 		}
+ 		turn.overallRemainingMs = null;
+@@ -901,7 +962,9 @@
+ 		if (turn.overallDeadline === null) return;
+ 		if (turn.overallTimer) clearTimeout(turn.overallTimer);
+ 		turn.overallTimer = undefined;
+-		turn.overallRemainingMs = Math.max(0, turn.overallDeadline - this.#nowMs());
++		// Clamp to >= 1ms so a live budget paused right at expiry cannot turn
++		// into 0 (which #startOverallTimer treats as disabled).
++		turn.overallRemainingMs = Math.max(1, turn.overallDeadline - this.#nowMs());
+ 		// Null the deadline: a nested park (parks > 1) must not recompute the
+ 		// remaining budget against a stale wall-clock instant — parked time does
+ 		// not consume budget.
+@@ -921,7 +984,9 @@
+ 		const baseIdleMs = this.#idleBudgetMs(turn);
+ 		// 0 disables the stall guard (config inactivityTimeoutMin: 0).
+ 		if (baseIdleMs <= 0) return;
+-		const idleMs = effectiveIdleTimeoutMs(baseIdleMs, turn.idleStretchUntilMs, this.#nowMs());
++		const nowMs = this.#nowMs();
++		const stretchUntilMs = combinedIdleStretchUntilMs(turn.idleStretchUntilMs, turn.activeSchedules, baseIdleMs);
++		const idleMs = effectiveIdleTimeoutMs(baseIdleMs, stretchUntilMs, nowMs);
+ 		turn.idleTimer = setTimeout(() => {
+ 			if (turn.closed) return;
+ 			this.#log("stall", { sessionId: turn.sessionId });
+--- a/src/driver.ts
++++ b/src/driver.ts
+@@ -25,14 +25,19 @@
+ import { redactText } from "./redact.js";
+ import { StreamSanitizer, sanitizeSystemMessage } from "./stream-sanitizer.js";
+ import {
++	combinedIdleStretchUntilMs,
+ 	effectiveIdleTimeoutMs,
++	isScheduleToolName,
+ 	notificationStretchUntilMs,
++	parseScheduleWait,
++	refreshActiveSchedules,
+ 	type AgyUsage,
+ 	type DriverActivity,
+ 	type DriverProfile,
+ 	type DriverSnapshot,
+ 	type DriverState,
+ 	type DriverTurnRequest,
++	type ScheduleWaitSpec,
+ 	type TurnDriver,
+ 	type TurnHandle,
+ 	type TurnOutcome,
+@@ -75,6 +80,9 @@
+ 	 *  `run_command` waiting on `NotificationTimeoutSeconds` (issue #64). */
+ 	idleStretchUntilMs?: number;
+ 	stretchedStepIds?: Set<number>;
++	/** Active native non-daemon `schedule` timers/crons held open inside this
++	 *  turn (`ACTIVE` -> `DONE`/`ERROR`), mirroring AcpDriver. */
++	activeSchedules: Map<string, ScheduleWaitSpec>;
+ 	onAbort?: () => void;
+ 	response: string;
+ 	rawResponse: string;
+@@ -163,7 +171,7 @@
+ 					turn.overallTimer = undefined;
+ 				}
+ 				if (turn.overallDeadline !== null) {
+-					turn.overallRemainingMs = Math.max(0, turn.overallDeadline - Date.now());
++					turn.overallRemainingMs = Math.max(1, turn.overallDeadline - Date.now());
+ 					turn.overallDeadline = null;
+ 				}
+ 				if (turn.idleTimer) {
+@@ -265,11 +273,7 @@
+ 		if (!turn || turn.closed) return;
+ 		if (turn.parks > 0) turn.parks -= 1;
+ 		if (turn.parks === 0) {
+-			if (turn.overallRemainingMs !== null) {
+-				const remaining = turn.overallRemainingMs;
+-				turn.overallRemainingMs = null;
+-				this.#startOverallTimer(turn, remaining);
+-			}
++			this.#syncOverallPause(turn);
+ 			if (!turn.idleTimer) this.#armIdle(turn);
+ 		}
+ 	}
+@@ -373,6 +377,7 @@
+ 			rawResponse: "",
+ 			overallDeadline: null,
+ 			overallRemainingMs: null,
++			activeSchedules: new Map(),
+ 			sanitizer: new StreamSanitizer(),
+ 			sawResult: false,
+ 			sawModelStep: false,
+@@ -400,11 +405,39 @@
+ 		return turn;
+ 	}
+ 
++	#isOverallPaused(turn: ActiveTurn): boolean {
++		return turn.parks > 0 || turn.activeSchedules.size > 0;
++	}
++
++	#syncOverallPause(turn: ActiveTurn): void {
++		if (this.#isOverallPaused(turn)) {
++			if (turn.overallTimer) {
++				clearTimeout(turn.overallTimer);
++				turn.overallTimer = undefined;
++			}
++			if (turn.overallDeadline !== null) {
++				turn.overallRemainingMs = Math.max(1, turn.overallDeadline - Date.now());
++				turn.overallDeadline = null;
++			}
++		} else if (turn.overallRemainingMs !== null) {
++			const remaining = turn.overallRemainingMs;
++			turn.overallRemainingMs = null;
++			this.#startOverallTimer(turn, remaining);
++		}
++	}
++
+ 	#armTimers(turn: ActiveTurn): void {
+ 		// 0 disables a cap (config turnTimeoutMin / inactivityTimeoutMin: 0):
+ 		// setTimeout(fn, 0) would fire instantly and kill every turn.
+ 		const totalMin = turn.request.timeoutMin ?? 10;
+-		if (totalMin > 0) this.#startOverallTimer(turn, totalMin * 60_000);
++		if (totalMin > 0) {
++			if (this.#isOverallPaused(turn)) {
++				turn.overallDeadline = null;
++				turn.overallRemainingMs = totalMin * 60_000;
++			} else {
++				this.#startOverallTimer(turn, totalMin * 60_000);
++			}
++		}
+ 		this.#armIdle(turn);
+ 	}
+ 
+@@ -414,7 +447,9 @@
+ 		const idleMin = turn.request.inactivityMin ?? 5;
+ 		// 0 disables the stall guard (config inactivityTimeoutMin: 0).
+ 		if (idleMin <= 0) return;
+-		const idleMs = effectiveIdleTimeoutMs(idleMin * 60_000, turn.idleStretchUntilMs, Date.now());
++		const baseIdleMs = idleMin * 60_000;
++		const stretchUntilMs = combinedIdleStretchUntilMs(turn.idleStretchUntilMs, turn.activeSchedules, baseIdleMs);
++		const idleMs = effectiveIdleTimeoutMs(baseIdleMs, stretchUntilMs, Date.now());
+ 		turn.idleTimer = setTimeout(() => {
+ 			void this.#turnDeadlineGuard(turn, "stall", `agy stalled for ${Math.max(1, Math.round(idleMs / 60_000))}m with no output`);
+ 		}, idleMs);
+@@ -576,8 +611,15 @@
+ 		this.#stdoutBuf = lines.pop() ?? "";
+ 		const turn = this.#active;
+ 		if (!turn || turn.closed) return;
+-		if (turn.idleStretchUntilMs !== undefined) {
+-			if (Date.now() >= turn.idleStretchUntilMs) turn.idleStretchUntilMs = undefined;
++		const nowMs = Date.now();
++		const baseIdleMs = (turn.request.inactivityMin ?? 5) * 60_000;
++		if (refreshActiveSchedules(turn.activeSchedules, baseIdleMs, nowMs)) {
++			this.#syncOverallPause(turn);
++		}
++		if (turn.idleStretchUntilMs !== undefined || turn.activeSchedules.size > 0) {
++			if (turn.idleStretchUntilMs !== undefined && nowMs >= turn.idleStretchUntilMs) {
++				turn.idleStretchUntilMs = undefined;
++			}
+ 			this.#armIdle(turn);
+ 		} else if (turn.idleTimer) {
+ 			turn.idleTimer.refresh();
+@@ -645,19 +687,38 @@
+ 						s.tool_info?.parameters && typeof s.tool_info.parameters === "object"
+ 							? (s.tool_info.parameters as Record<string, unknown>)
+ 							: {};
++					const scheduleKey = s.step_index !== undefined ? `step:${s.step_index}` : "schedule";
+ 					if (s.state === "ACTIVE") {
+ 						const stepId = s.step_index;
+ 						const alreadyStretched = stepId !== undefined && turn.stretchedStepIds?.has(stepId);
+-						if (!alreadyStretched && !name.startsWith("mcp_") && name !== "call_mcp_tool") {
+-							const stretchUntil = notificationStretchUntilMs(args, Date.now());
+-							if (stretchUntil !== undefined) {
+-								if (stepId !== undefined) (turn.stretchedStepIds ??= new Set()).add(stepId);
+-								turn.idleStretchUntilMs = Math.max(turn.idleStretchUntilMs ?? 0, stretchUntil);
+-								this.#armIdle(turn);
++						if (!name.startsWith("mcp_") && name !== "call_mcp_tool") {
++							const nowMs = Date.now();
++							if (!alreadyStretched) {
++								const stretchUntil = notificationStretchUntilMs(args, nowMs);
++								if (stretchUntil !== undefined) {
++									if (stepId !== undefined) (turn.stretchedStepIds ??= new Set()).add(stepId);
++									turn.idleStretchUntilMs = Math.max(turn.idleStretchUntilMs ?? 0, stretchUntil);
++									this.#armIdle(turn);
++								}
++							}
++							if (isScheduleToolName(name)) {
++								const existingSchedule = turn.activeSchedules.get(scheduleKey);
++								if (!existingSchedule || existingSchedule.kind === "unknown") {
++									const spec = parseScheduleWait(args, nowMs);
++									if (spec) {
++										turn.activeSchedules.set(scheduleKey, spec);
++										this.#syncOverallPause(turn);
++										this.#armIdle(turn);
++									}
++								}
+ 							}
+ 						}
+ 						emit(turn, { type: "tool_start", stepId: s.step_index, name, args });
+ 					} else if (s.state === "DONE") {
++						if (turn.activeSchedules.delete(scheduleKey)) {
++							this.#syncOverallPause(turn);
++							this.#armIdle(turn);
++						}
+ 						emit(turn, {
+ 							type: "tool_done",
+ 							stepId: s.step_index,
+@@ -667,6 +728,10 @@
+ 							durationSeconds: s.duration_seconds,
+ 						});
+ 					} else if (s.state === "ERROR") {
++						if (turn.activeSchedules.delete(scheduleKey)) {
++							this.#syncOverallPause(turn);
++							this.#armIdle(turn);
++						}
+ 						emit(turn, {
+ 							type: "tool_error",
+ 							stepId: s.step_index,
+--- a/src/driver-types.ts
++++ b/src/driver-types.ts
+@@ -212,6 +212,242 @@
+ const NOTIFICATION_GRACE_MS = 30_000;
+ const MAX_NOTIFICATION_STRETCH_MS = 30 * 60_000;
+ 
++// Cap scheduled wait stretches to one day (matches MAX_TURN_CAP_MIN = 1440),
++// preventing a pathological timer value from disabling the stall guard forever.
++export const MAX_SCHEDULE_WAIT_MS = 24 * 60 * 60_000;
++// Fallback wait window when a native `schedule` call arrives without parseable
++// DurationSeconds or CronExpression (for example, stripped rawInput).
++const DEFAULT_SCHEDULE_WAIT_MS = 30 * 60_000;
++// Prune grace used when inactivityMin is 0 (stall guard disabled) so an
++// orphaned one-shot schedule cannot hold overallTimer paused indefinitely.
++const DEFAULT_SCHEDULE_PRUNE_GRACE_MS = 5 * 60_000;
++
++export interface ScheduleWaitSpec {
++	kind: "timer" | "cron" | "unknown";
++	/** Epoch ms when this wait entry was armed. */
++	armedAt: number;
++	/** Expected wall-clock fire time (epoch ms) for the current wait cycle. */
++	expectedWakeMs: number;
++	/** Standard 5-field cron expression (present when kind === "cron"), used to
++	 *  advance expectedWakeMs to the next cycle after a recurring wakeup. */
++	cronExpression?: string;
++}
++
++const CRON_MONTH_NAMES: Record<string, number> = {
++	jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
++	jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
++};
++
++const CRON_DOW_NAMES: Record<string, number> = {
++	sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6,
++};
++
++function parseCronToken(token: string, min: number, max: number, names?: Record<string, number>): number | undefined {
++	const trimmed = token.trim().toLowerCase();
++	if (names && trimmed in names) return names[trimmed];
++	if (!/^\d+$/.test(trimmed)) return undefined;
++	const n = Number(trimmed);
++	return n >= min && n <= max ? n : undefined;
++}
++
++function parseCronField(
++	raw: string,
++	min: number,
++	max: number,
++	opts?: { names?: Record<string, number>; mapValue?: (v: number) => number },
++): { values: Set<number>; wildcard: boolean } | undefined {
++	const field = raw.trim();
++	if (!field) return undefined;
++	const values = new Set<number>();
++	const wildcard = field === "*";
++	const mapVal = opts?.mapValue ?? ((v: number) => v);
++	for (const part of field.split(",")) {
++		const slashIdx = part.indexOf("/");
++		let base = part;
++		let step = 1;
++		if (slashIdx !== -1) {
++			if (part.indexOf("/", slashIdx + 1) !== -1) return undefined;
++			base = part.slice(0, slashIdx);
++			const stepRaw = part.slice(slashIdx + 1);
++			if (!/^\d+$/.test(stepRaw)) return undefined;
++			step = Number(stepRaw);
++			if (!Number.isSafeInteger(step) || step <= 0) return undefined;
++		}
++		let start: number;
++		let end: number;
++		if (base === "*") {
++			start = min;
++			end = max;
++		} else if (base.includes("-")) {
++			const dashParts = base.split("-");
++			if (dashParts.length !== 2) return undefined;
++			const a = parseCronToken(dashParts[0]!, min, max, opts?.names);
++			const b = parseCronToken(dashParts[1]!, min, max, opts?.names);
++			if (a === undefined || b === undefined || a > b) return undefined;
++			start = a;
++			end = b;
++		} else {
++			const single = parseCronToken(base, min, max, opts?.names);
++			if (single === undefined) return undefined;
++			start = single;
++			end = slashIdx !== -1 ? max : single;
++		}
++		for (let v = start; v <= end; v += step) values.add(mapVal(v));
++	}
++	return values.size > 0 ? { values, wildcard } : undefined;
++}
++
++/** Compute the next local-time fire timestamp (epoch ms) strictly after nowMs
++ *  for a standard 5-field cron expression (`min hour dom month dow`), or
++ *  undefined when unparseable or no match occurs within 366 days. */
++export function nextCronFireMs(expr: string, nowMs: number): number | undefined {
++	const parts = expr.trim().split(/\s+/);
++	if (parts.length !== 5) return undefined;
++	const minute = parseCronField(parts[0]!, 0, 59);
++	const hour = parseCronField(parts[1]!, 0, 23);
++	const dom = parseCronField(parts[2]!, 1, 31);
++	const month = parseCronField(parts[3]!, 1, 12, { names: CRON_MONTH_NAMES });
++	const dow = parseCronField(parts[4]!, 0, 7, { names: CRON_DOW_NAMES, mapValue: (v) => (v === 7 ? 0 : v) });
++	if (!minute || !hour || !dom || !month || !dow) return undefined;
++
++	const startMs = Math.floor(nowMs / 60_000) * 60_000 + 60_000;
++	const limitMs = nowMs + 366 * 24 * 60 * 60_000;
++	const d = new Date(startMs);
++	const domRestricted = !dom.wildcard;
++	const dowRestricted = !dow.wildcard;
++
++	for (let iter = 0; iter < 5000; iter++) {
++		if (d.getTime() > limitMs) return undefined;
++		if (!month.values.has(d.getMonth() + 1)) {
++			d.setMonth(d.getMonth() + 1, 1);
++			d.setHours(0, 0, 0, 0);
++			continue;
++		}
++		const dayMatched = domRestricted && dowRestricted
++			? dom.values.has(d.getDate()) || dow.values.has(d.getDay())
++			: dom.values.has(d.getDate()) && dow.values.has(d.getDay());
++		if (!dayMatched) {
++			d.setDate(d.getDate() + 1);
++			d.setHours(0, 0, 0, 0);
++			continue;
++		}
++		if (!hour.values.has(d.getHours())) {
++			d.setHours(d.getHours() + 1, 0, 0, 0);
++			continue;
++		}
++		if (!minute.values.has(d.getMinutes())) {
++			d.setMinutes(d.getMinutes() + 1, 0, 0);
++			continue;
++		}
++		return d.getTime();
++	}
++	return undefined;
++}
++
++function parsePositiveNumber(raw: unknown): number | undefined {
++	if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? raw : undefined;
++	if (typeof raw === "string") {
++		const trimmed = raw.trim();
++		if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
++			const n = Number(trimmed);
++			return Number.isFinite(n) && n > 0 ? n : undefined;
++		}
++	}
++	return undefined;
++}
++
++function isTruthyFlag(raw: unknown): boolean {
++	if (raw === true || raw === 1) return true;
++	if (typeof raw === "string") {
++		const s = raw.trim().toLowerCase();
++		return s === "true" || s === "1" || s === "yes";
++	}
++	return false;
++}
++
++/** True when a native tool name is agy's in-turn `schedule` timer/cron tool. */
++export function isScheduleToolName(name: string): boolean {
++	return name === "schedule";
++}
++
++/** Build wait bookkeeping for a native `schedule` call, or undefined when the
++ *  schedule is a daemon job (`IsDaemon: true`) that outlives the current turn
++ *  and should not pause/stretch turn timers. */
++export function parseScheduleWait(
++	args: Record<string, unknown>,
++	nowMs: number,
++): ScheduleWaitSpec | undefined {
++	if (isTruthyFlag(args.IsDaemon ?? args.isDaemon ?? args.is_daemon)) return undefined;
++	const durationSec = parsePositiveNumber(
++		args.DurationSeconds ?? args.durationSeconds ?? args.duration_seconds,
++	);
++	if (durationSec !== undefined) {
++		const waitMs = Math.min(durationSec * 1000, MAX_SCHEDULE_WAIT_MS);
++		return { kind: "timer", armedAt: nowMs, expectedWakeMs: nowMs + waitMs };
++	}
++	const cronRaw = args.CronExpression ?? args.cronExpression ?? args.cron_expression;
++	if (typeof cronRaw === "string" && cronRaw.trim().length > 0) {
++		const expr = cronRaw.trim();
++		const nextMs = nextCronFireMs(expr, nowMs);
++		if (nextMs !== undefined) {
++			return {
++				kind: "cron",
++				armedAt: nowMs,
++				expectedWakeMs: Math.min(nextMs, nowMs + MAX_SCHEDULE_WAIT_MS),
++				cronExpression: expr,
++			};
++		}
++	}
++	return { kind: "unknown", armedAt: nowMs, expectedWakeMs: nowMs + DEFAULT_SCHEDULE_WAIT_MS };
++}
++
++/** Refresh active schedules on an incoming live frame from agy:
++ *  - recurring crons whose tick has arrived advance to their next fire time;
++ *  - one-shot/unknown entries that are well past expectedWakeMs + grace are
++ *    pruned so a missed completion update cannot hold overallTimer paused.
++ *  Returns true when any entry was pruned (caller should re-sync overallTimer). */
++export function refreshActiveSchedules(
++	schedules: Map<string, ScheduleWaitSpec>,
++	baseIdleMs: number,
++	nowMs: number,
++): boolean {
++	if (schedules.size === 0) return false;
++	const pruneGraceMs = baseIdleMs > 0 ? baseIdleMs : DEFAULT_SCHEDULE_PRUNE_GRACE_MS;
++	let pruned = false;
++	for (const [id, spec] of schedules) {
++		if (spec.kind === "cron" && spec.cronExpression) {
++			if (nowMs >= spec.expectedWakeMs || (nowMs >= spec.expectedWakeMs - 10_000 && nowMs - spec.armedAt >= 15_000)) {
++				const nextMs = nextCronFireMs(spec.cronExpression, Math.max(nowMs, spec.expectedWakeMs));
++				if (nextMs !== undefined) {
++					spec.expectedWakeMs = Math.min(nextMs, nowMs + MAX_SCHEDULE_WAIT_MS);
++				} else {
++					schedules.delete(id);
++					pruned = true;
++				}
++			}
++		} else if (nowMs >= spec.expectedWakeMs + pruneGraceMs) {
++			schedules.delete(id);
++			pruned = true;
++		}
++	}
++	return pruned;
++}
++
++/** Combined idle stretch deadline (epoch ms) across any `run_command`
++ *  NotificationTimeoutSeconds stretch and all active `schedule` waits. */
++export function combinedIdleStretchUntilMs(
++	notificationStretchUntil: number | undefined,
++	schedules: ReadonlyMap<string, ScheduleWaitSpec>,
++	baseIdleMs: number,
++): number | undefined {
++	let stretch = notificationStretchUntil;
++	for (const spec of schedules.values()) {
++		const s = spec.expectedWakeMs + baseIdleMs;
++		if (stretch === undefined || s > stretch) stretch = s;
++	}
++	return stretch;
++}
++
+ /** Stretch deadline (epoch ms) when a native `run_command` schedules a
+  *  `NotificationTimeoutSeconds` background wakeup, or undefined when the
+  *  tool args carry no positive notification window. */
+@@ -219,14 +455,14 @@
+ 	args: Record<string, unknown>,
+ 	nowMs: number,
+ ): number | undefined {
+-	const raw = args.NotificationTimeoutSeconds;
+-	if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return undefined;
++	const raw = parsePositiveNumber(args.NotificationTimeoutSeconds);
++	if (raw === undefined) return undefined;
+ 	const stretchMs = Math.min(raw * 1000 + NOTIFICATION_GRACE_MS, MAX_NOTIFICATION_STRETCH_MS);
+ 	return nowMs + stretchMs;
+ }
+ 
+-/** Effective idle timeout (ms), honoring any active notification stretch
+- *  deadline until it elapses, then decaying back to baseIdleMs. */
++/** Effective idle timeout (ms), honoring any active notification/schedule
++ *  stretch deadline until it elapses, then decaying back to baseIdleMs. */
+ export function effectiveIdleTimeoutMs(
+ 	baseIdleMs: number,
+ 	stretchUntilMs: number | undefined,
+--- a/src/provider.ts
++++ b/src/provider.ts
+@@ -328,7 +328,7 @@
+  *  ask_user_question and the question never displayed. Rides the systemPrompt
+  *  gate: the note ships only when the system prompt ships. */
+ export const TOOL_PRIORITY_NOTE =
+-	"[Tool priority: this conversation runs inside pi, not as a standalone agy session; the user only sees what surfaces in pi. Native interactive tools, for example ask_question, never reach the user. When a Pi Bridge tool covers the same purpose, always use the Pi Bridge tool; for user questions use ask_user_question. Image files are visible to you: the Pi Bridge read tool returns image files as visible images (png, jpg, webp, gif, bmp), so never claim you cannot view images. Extension Pi tools not declared directly are listed in bridge_tool_info; call bridge_tool_info to inspect their description and schema, then call bridge_call_tool to run them. When a bridge call answers STILL RUNNING, poll bridge_poll_result before doing other work: until you poll, the result (including any image) stays undelivered to you. If a poll answer tells you to stop polling and end your turn, obey it: the result is delivered as your next message. Delegate subagent work the same way: when pi's tool list includes a delegation tool (for example subagent, Agent, agent_spawn, agent_wait, or subagent_run), always delegate through it and never through the native invoke_subagent, run_subagent, or manage_subagents; use native ones only if no pi delegation tool is listed, because native subagents run inside agy and are invisible to pi and anything watching it. Long-running bridge calls do not fail: after ~20 seconds the bridge answers STILL RUNNING with a callId; fetch the result with bridge_poll_result and poll until it lands. Your turn ends when your reply ends, and pi never waits for agy's own wake-ups: never let a native run_command go to the background (keep WaitMsBeforeAsync at 0 for foreground runs and native commands under two minutes, since longer foreground waits hit pi's idle cap and kill the turn; wrap long commands in timeout and run anything longer through the Pi Bridge bash tool, which keeps it inside your turn, and poll bridge_poll_result if it answers STILL RUNNING) and never use the native schedule tool or timers. A task left running when you reply outlives your turn: its wake-up cannot call Pi Bridge tools, and a delegated subagent session is already gone when it fires.]";
++	"[Tool priority: this conversation runs inside pi, not as a standalone agy session; the user only sees what surfaces in pi. Native interactive tools, for example ask_question, never reach the user. When a Pi Bridge tool covers the same purpose, always use the Pi Bridge tool; for user questions use ask_user_question. Image files are visible to you: the Pi Bridge read tool returns image files as visible images (png, jpg, webp, gif, bmp), so never claim you cannot view images. Extension Pi tools not declared directly are listed in bridge_tool_info; call bridge_tool_info to inspect their description and schema, then call bridge_call_tool to run them. When a bridge call answers STILL RUNNING, poll bridge_poll_result before doing other work: until you poll, the result (including any image) stays undelivered to you. If a poll answer tells you to stop polling and end your turn, obey it: the result is delivered as your next message. Delegate subagent work the same way: when pi's tool list includes a delegation tool (for example subagent, Agent, agent_spawn, agent_wait, or subagent_run), always delegate through it and never through the native invoke_subagent, run_subagent, or manage_subagents; use native ones only if no pi delegation tool is listed, because native subagents run inside agy and are invisible to pi and anything watching it. Long-running bridge calls do not fail: after ~20 seconds the bridge answers STILL RUNNING with a callId; fetch the result with bridge_poll_result and poll until it lands. Your turn ends when your reply ends, and pi never waits for agy's own wake-ups: never let a native run_command go to the background (keep WaitMsBeforeAsync at 0 for foreground runs and native commands under two minutes, since longer foreground waits hit pi's idle cap and kill the turn; wrap long commands in timeout and run anything longer through the Pi Bridge bash tool, which keeps it inside your turn, and poll bridge_poll_result if it answers STILL RUNNING) and never use daemon schedule jobs (IsDaemon: true) that outlive your turn (in-turn non-daemon schedule timers stay inside the active ACP turn and wake back into it). A task left running after your turn ends outlives your turn: its wake-up cannot call Pi Bridge tools, and a delegated subagent session is already gone when it fires.]";
+ 
+ /** Assemble the full agy prompt: system prompt block, pi-side digest, user
+  *  prompt. Empty parts are dropped. Pure; exported for unit testing.

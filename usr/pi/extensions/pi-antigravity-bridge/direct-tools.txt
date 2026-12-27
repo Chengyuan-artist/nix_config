@@ -1,0 +1,5 @@
+memory_search
+memory_add
+memory_replace
+memory_remove
+session_search

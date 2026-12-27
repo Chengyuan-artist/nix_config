@@ -1,0 +1,144 @@
+--- a/src/grammar.ts
++++ b/src/grammar.ts
+@@ -31,6 +31,15 @@
+   items: GrammarItem[],
+   rephrase: string | undefined
+ ): void {
++  if (ctx.mode !== 'tui') {
++    const lines = ['✏ Writing check']
++    for (const item of items) {
++      lines.push(`"${item.wrong}" → "${item.right}"  ${item.reason}`)
++    }
++    if (rephrase) lines.push(`◇ ${rephrase}`)
++    ctx.ui.setWidget(WIDGET_KEY, lines)
++    return
++  }
+   ctx.ui.setWidget(WIDGET_KEY, (_tui, theme) => {
+     const container = new Container()
+     container.addChild(new Text(theme.fg('accent', theme.bold('✏ Writing check')), 1, 0))
+@@ -124,8 +133,8 @@
+   }
+ 
+   pi.on('input', (event, ctx) => {
+-    if (event.source !== 'interactive') return
+-    if (!ctx.hasUI || ctx.mode !== 'tui') return
++    if (event.source !== 'interactive' && event.source !== 'rpc') return
++    if (!ctx.hasUI || (ctx.mode !== 'tui' && ctx.mode !== 'rpc')) return
+ 
+     const cfg = loadConfig()
+     if (cfg.check === 'off') return
+--- a/src/translate.ts
++++ b/src/translate.ts
+@@ -28,6 +28,13 @@
+ import { STATUS_KEY, updateStatus } from './settings.ts'
+ 
+ const ENTRY_TYPE = 'lang-translation'
++const TRANSLATION_WIDGET_KEY = 'language-learn-translation'
++
++function needsTranslationWidget(ctx: ExtensionContext): boolean {
++  // Pi Web binds extensions with mode: 'tui' but returns [] from getAllThemes()
++  // and does not render pi.appendEntry() custom entries in the chat transcript.
++  return ctx.mode !== 'tui' || ctx.ui.getAllThemes().length === 0
++}
+ 
+ export interface TranslateDeps {
+   /** Fork of the main session's last LLM request, for context mode. */
+@@ -162,10 +169,27 @@
+     try {
+       const clipped = source.slice(0, MAX_TRANSLATE_CHARS)
+ 
++      const showCard = (card: TranslationCard) => {
++        pi.appendEntry<TranslationCard>(ENTRY_TYPE, card)
++        if (!needsTranslationWidget(ctx)) return
++        const markdown = card.segments ? cardMarkdown(card.segments) : card.text
++        if (!markdown) return
++        if (ctx.mode === 'tui') {
++          ctx.ui.setWidget(TRANSLATION_WIDGET_KEY, (_tui, theme) => {
++            return cardRenderer(card, theme) ?? new Text(`🌐 ${translationLabel(card.native)}`, 1, 0)
++          })
++        } else {
++          ctx.ui.setWidget(TRANSLATION_WIDGET_KEY, [
++            `🌐 ${translationLabel(card.native)}`,
++            ...markdown.split('\n')
++          ])
++        }
++      }
++
+       const attempt = async (fork?: ForkContext): Promise<boolean> => {
+         const segments = await buildBilingualSegments(clipped, cfg, ctx, model, fork)
+         if (segments) {
+-          pi.appendEntry<TranslationCard>(ENTRY_TYPE, { native: cfg.native, segments })
++          showCard({ native: cfg.native, segments })
+           return true
+         }
+ 
+@@ -178,7 +202,7 @@
+           fork
+         )
+         if (!translated) return false
+-        pi.appendEntry<TranslationCard>(ENTRY_TYPE, { native: cfg.native, text: translated })
++        showCard({ native: cfg.native, text: translated })
+         return true
+       }
+ 
+@@ -213,7 +237,20 @@
+ 
+   pi.registerCommand('translate', {
+     description: 'Translate the last assistant response into your native language',
+-    handler: async (_args, ctx) => translateLast(ctx)
++    handler: async (args, ctx) => {
++      if (args.trim().toLowerCase() === 'clear') {
++        if (ctx.hasUI) ctx.ui.setWidget(TRANSLATION_WIDGET_KEY, undefined)
++        return
++      }
++      await translateLast(ctx)
++    }
++  })
++
++  pi.on('input', (event, ctx) => {
++    if (event.source !== 'interactive' && event.source !== 'rpc') return
++    if (ctx.hasUI && needsTranslationWidget(ctx)) {
++      ctx.ui.setWidget(TRANSLATION_WIDGET_KEY, undefined)
++    }
+   })
+ 
+   const maybeAutoTranslate = (ctx: ExtensionContext, text: string | undefined): void => {
+@@ -231,13 +268,13 @@
+     // reply as `event.message`. It fires on every agent turn, so intermediate
+     // tool-call turns are filtered out and only the final reply is translated.
+     pi.on('turn_end', (event, ctx) => {
+-      if (!ctx.hasUI || ctx.mode !== 'tui') return
++      if (!ctx.hasUI || (ctx.mode !== 'tui' && ctx.mode !== 'rpc')) return
+       if (!loadConfig().auto) return
+       maybeAutoTranslate(ctx, finalAssistantReplyText(event.message))
+     })
+   } else {
+     pi.on('agent_settled', (_event, ctx) => {
+-      if (!ctx.hasUI || ctx.mode !== 'tui') return
++      if (!ctx.hasUI || (ctx.mode !== 'tui' && ctx.mode !== 'rpc')) return
+       if (!loadConfig().auto) return
+       maybeAutoTranslate(ctx, lastAssistantText(ctx))
+     })
+--- a/src/tutor.ts
++++ b/src/tutor.ts
+@@ -15,6 +15,20 @@
+ const WIDGET_KEY = 'language-learn'
+ 
+ export function showTutorWidget(ctx: ExtensionContext, tutor: TutorResult): void {
++  if (ctx.mode !== 'tui') {
++    const lines = ['✏ Writing tutor']
++    if (tutor.sentence) lines.push(`◇ ${tutor.sentence}`)
++    if (tutor.words.length > 0) {
++      lines.push('Words')
++      for (const w of tutor.words) lines.push(`${w.word}  ${w.note}`)
++    }
++    if (tutor.grammar.length > 0) {
++      lines.push('Grammar')
++      for (const g of tutor.grammar) lines.push(`${g.structure}  ${g.note}`)
++    }
++    ctx.ui.setWidget(WIDGET_KEY, lines)
++    return
++  }
+   ctx.ui.setWidget(WIDGET_KEY, (_tui, theme) => {
+     const container = new Container()
+     container.addChild(new Text(theme.fg('accent', theme.bold('✏ Writing tutor')), 1, 0))

@@ -7,5 +7,8 @@
     ./pi-auto-rename
     ./pi-learn
     ./pi-co-authored-by
+    ./pi-language-tutor
+    ./pi-antigravity-bridge
+    ./pi-hermes-memory
   ];
 }

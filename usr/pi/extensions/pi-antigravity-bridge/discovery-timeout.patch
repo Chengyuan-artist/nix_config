@@ -1,0 +1,11 @@
+--- a/src/models.ts
++++ b/src/models.ts
+@@ -26,7 +26,7 @@
+ import { bridgeDir } from "./config.js";
+ import { agySpawnDetached, killAgyTree } from "./agy-spawn.js";
+ 
+-const DISCOVERY_TIMEOUT_MS = 8_000;
++const DISCOVERY_TIMEOUT_MS = 30_000;
+ 
+ /** Stdout ceiling for `agy models`. Real output is a few KB of ASCII slugs;
+  *  anything past 1 MiB is a runaway process. Fail closed to "" so the

@@ -6,6 +6,7 @@
     ./pages-ci.nix
     ./pi-web-ingress.nix
     ./fzf.nix
+    ./npins
     ./gui
   ];
   home.packages = [
@@ -15,7 +16,6 @@
     pkgs.typst
     pkgs.drawio
     pkgs.xvfb-run
-    pkgs.npins
     pkgs.yq-go
     pkgs.cachix
   ];

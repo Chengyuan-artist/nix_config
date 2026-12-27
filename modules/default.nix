@@ -2,6 +2,7 @@
   imports = [
     ./cachix-push.nix
     ./syncthing-gist-ignore.nix
+    ./yq-merge.nix
   ];
   options = {
     proxyPort = lib.mkOption {

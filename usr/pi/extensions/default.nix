@@ -1,7 +1,6 @@
 { ... }:
 {
   imports = [
-    ./agy-env
     ./response-time
     ./skill-stats
     ./pi-auto-rename

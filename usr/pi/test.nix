@@ -43,7 +43,6 @@ let
   stignore = preMigration.my.syncthing.Gist-stignore;
   agyPkgName = "pi-" + "antigravity" + "-bridge";
   expectedExtensions = [
-    ".pi/agent/extensions/agy-env/index.ts"
     ".pi/agent/extensions/response-time/index.ts"
     ".pi/agent/extensions/skill-stats/index.ts"
     ".pi/agent/extensions/pi-auto-rename"
@@ -78,7 +77,8 @@ lib.debug.throwTestFailures {
         !(preMigration.home.file ? ".pi/agent/sessions")
         && !(preMigration.home.file ? ".pi/agent/auth.json")
         && !(preMigration.home.file ? ".pi/agent/pi-hermes-memory")
-        && !(preMigration.home.file ? ".config/pi-web/env");
+        && !(preMigration.home.file ? ".config/pi-web/env")
+        && !(preMigration.home.file ? ".gemini/antigravity-cli/antigravity-oauth-token");
       expected = true;
     };
     test-models-json-has-no-api-keys = {
@@ -100,14 +100,21 @@ lib.debug.throwTestFailures {
     test-all-migrated-extensions-wired = {
       expr =
         lib.all (p: preMigration.home.file ? ${p}) expectedExtensions
+        && !(preMigration.home.file ? ".pi/agent/extensions/agy-env/index.ts")
+        && !(preMigration.home.file ? ".pi/agent/env")
         && (preMigration.home.file ? ".pi/agent/auto-rename.json")
         && (preMigration.home.file ? ".pi/extensions-data/estebanforge/${agyPkgName}/direct-tools.txt")
-        && (preMigration.home.file ? ".pi/extensions-data/estebanforge/${agyPkgName}/prompt-append.md");
+        && (preMigration.home.file ? ".pi/extensions-data/estebanforge/${agyPkgName}/prompt-append.md")
+        && (preMigration.home.sessionVariables.AGY_BIN or "") == preMigration.my.pi.agyBin
+        && lib.hasInfix "Environment=AGY_BIN=" (preMigration.home.file.".config/systemd/user/pi-web.service.d/agy.conf".text or "");
       expected = true;
     };
     test-disabled-emits-nothing = {
       expr =
         !(builtins.any (p: lib.hasPrefix "pi-coding-agent" (p.name or "")) disabled.home.packages)
+        && !(builtins.any (p: (p.name or "") == "agy") disabled.home.packages)
+        && !(disabled.home.sessionVariables ? AGY_BIN)
+        && !(disabled.home.file ? ".config/systemd/user/pi-web.service.d/agy.conf")
         && !(disabled.home.file ? ".pi/agent/APPEND_SYSTEM.md")
         && !(disabled.home.file ? ".pi/agent/settings.json")
         && !(disabled.home.file ? ".pi/agent/models.json")

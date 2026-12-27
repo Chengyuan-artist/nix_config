@@ -20,10 +20,10 @@ let
     # Note: if `/login` replaces auth.json via atomic rename, move the updated
     # file back into Vault and re-run `home-manager switch` to restore the symlink.
     ".pi/agent/auth.json" = "${cfg.vaultDir}/auth.json";
-    ".pi/agent/env" = "${cfg.vaultDir}/env";
     ".pi/agent/extensions/sub2api-pi-codex" = "${cfg.vaultDir}/sub2api-pi-codex";
     ".config/pi-web/env" = "${cfg.vaultDir}/pi-web.env";
     ".pi/agent/web-push.json" = "${cfg.vaultDir}/web-push.json";
+    ".gemini/antigravity-cli/antigravity-oauth-token" = "${cfg.vaultDir}/antigravity-oauth-token";
   };
 
   existingLinks = lib.filterAttrs (_: srcPath: builtins.pathExists srcPath) syncedLinks;

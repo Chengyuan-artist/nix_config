@@ -1,0 +1,18 @@
+{
+  "pins": {
+    "pi-auto-rename": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "zhuxixi",
+        "repo": "pi-auto-rename"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "84919200b1d35e68fa8051570a8d580d105f5075",
+      "url": "https://github.com/zhuxixi/pi-auto-rename/archive/84919200b1d35e68fa8051570a8d580d105f5075.tar.gz",
+      "hash": "sha256-DcU5kIv+fCmY7UFpGv2hk8/Fb9jMhbiPSgs0TlLAxH8="
+    }
+  },
+  "version": 7
+}

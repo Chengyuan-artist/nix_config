@@ -1,0 +1,66 @@
+--- a/src/git-commit.ts
++++ b/src/git-commit.ts
+@@ -1,7 +1,7 @@
+ /**
+  * 判断一条 bash 命令是否包含"直接执行的 git commit"。
+  *
+- * 只识别当前命令语法树中的直接命令节点，不展开：
++ * 除 Python heredoc 中显式的 subprocess 参数列表外，只识别直接命令，不展开：
+  * - 脚本内容（bash -c / eval / ./release.sh / make / npm run）
+  * - alias / 变量（g commit / $cmd commit / git alias）
+  * - 外部程序参数（xargs / find -exec / parallel）
+@@ -90,13 +90,17 @@
+ 	"}",
+ ]);
+ 
+-/**
+- * 判断命令是否包含直接执行的 git commit。
+- * 控制操作符（&& || ; | & 换行）分割成多个命令段，任一命中即 true。
+- */
++// 只检查送给 Python 的 heredoc，避免把写入文件的示例代码当作提交。
++const PYTHON_HEREDOC = /^python3?\s+(?:-\s+)?<<\s*(['"]?)(\w+)\1$/;
++const PYTHON_COMMIT = /^(?:\w+\s*=\s*)?subprocess\.(?:run|check_call|check_output|call|Popen)\(\s*\[\s*['"]git['"]\s*,\s*['"]commit['"]\s*[,\]]/;
++
+ export function isGitCommitCommand(command: string): boolean {
++	let pythonEnd: string | undefined;
+ 	for (const segment of splitSegments(command)) {
+ 		if (isGitCommitSegment(segment)) return true;
++		if (!pythonEnd) pythonEnd = PYTHON_HEREDOC.exec(segment)?.[2];
++		else if (segment === pythonEnd) pythonEnd = undefined;
++		else if (PYTHON_COMMIT.test(segment)) return true;
+ 	}
+ 	return false;
+ }
+@@ -120,7 +124,8 @@
+ 	// ${...} 嵌套深度：其中 # 是参数展开运算符，括号也不是词边界
+ 	let expansion = 0;
+ 
+-	for (const char of command) {
++	for (let i = 0; i < command.length; i++) {
++		const char = command[i];
+ 		// 注释到行尾；注释内的引号与反斜杠都是普通字符
+ 		if (comment) {
+ 			if (char !== "\n") continue;
+@@ -136,7 +141,12 @@
+ 			literal = true;
+ 			continue;
+ 		}
+-		if (char === "\\") {
++		if (char === "\\" && quote !== "'") {
++			// Bash 在分词前移除续行符，不插入空白，也不改变词边界。
++			if (command[i + 1] === "\n") {
++				i++;
++				continue;
++			}
+ 			current += char;
+ 			escaped = true;
+ 			literal = false;
+@@ -204,7 +214,7 @@
+ 			escaped = false;
+ 			continue;
+ 		}
+-		if (char === "\\") {
++		if (char === "\\" && quote !== "'") {
+ 			escaped = true;
+ 			continue;
+ 		}

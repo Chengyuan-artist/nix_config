@@ -1,0 +1,18 @@
+{
+  "pins": {
+    "pi-learn": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "amankumarsingh77",
+        "repo": "pi-learn"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "a2cf48631e0b17a2a7e9b9cf242f560dedf7e79b",
+      "url": "https://github.com/amankumarsingh77/pi-learn/archive/a2cf48631e0b17a2a7e9b9cf242f560dedf7e79b.tar.gz",
+      "hash": "sha256-zvRRoBOnN2Ir1IAsQw80ZaA9kkhkDsLwbVeSU32h90s="
+    }
+  },
+  "version": 7
+}

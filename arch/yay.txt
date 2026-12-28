@@ -1,5 +1,10 @@
-clash-verge-rev-bin
+baidunetdisk-bin
+dingtalk-bin
+feishu-bin
 google-chrome
-neofetch
-pi-coding-agent-bin
+logseq-desktop-bin
+pi-web
+verylup-bin
 wechat-bin
+wps-office-cn
+zotero-bin

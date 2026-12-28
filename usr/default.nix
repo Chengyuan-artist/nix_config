@@ -25,6 +25,11 @@
   # Method without sudo is NixGL, but it may have some issues when nix programs lanching native programs.
   targets.genericLinux.enable = true;
 
+  # 禁用 makepkg 默认生成 -debug 包
+  home.file.".makepkg.conf".text = ''
+    OPTIONS+=(!debug)
+  '';
+
   # 中日韩字体优先级：简体中文 > 繁体中文 > 日文
   fonts.fontconfig.defaultFonts = {
     sansSerif = [ "Noto Sans CJK SC" "Noto Sans CJK TC" "Noto Sans CJK JP" ];

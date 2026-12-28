@@ -1,0 +1,164 @@
+diff --git a/index.ts b/index.ts
+index 99f9471..8032fdb 100644
+--- a/index.ts
++++ b/index.ts
+@@ -61,8 +61,10 @@ import {
+   coreIsMetaActivity,
+   coreIsNonGoal,
+   coreLocksNow,
++  displayWidth,
+   earlyExcerpt,
+   earlySelection,
++  effectiveMaxWords,
+   extractWorkEvidence,
+   formatQualityGateMessage,
+   formatStatusLine,
+@@ -205,7 +207,7 @@ function extractText(response: any): string {
+   return lines[lines.length - 1] ?? "";
+ }
+ 
+-async function llmOnce(rt: LlmRuntime, userContent: string, correctionHint?: string, signal?: AbortSignal, systemPrompt: string = systemPromptFor(false, "auto")): Promise<string> {
++async function llmOnce(rt: LlmRuntime, userContent: string, correctionHint?: string, signal?: AbortSignal, systemPrompt: string = systemPromptFor(false, "auto"), maxWidth?: number): Promise<string> {
+   const messages: any[] = [{ role: "user", content: [{ type: "text", text: userContent }], timestamp: Date.now() }];
+   const call = async (msgs: any[]): Promise<string> => {
+     const controller = new AbortController();
+@@ -231,18 +233,43 @@ async function llmOnce(rt: LlmRuntime, userContent: string, correctionHint?: str
+     }
+   };
+ 
++  const shortenIfNeeded = async (candidate: string): Promise<string> => {
++    const trimmed = candidate.trim();
++    if (!maxWidth || displayWidth(trimmed) <= maxWidth) return candidate;
++    debugLog(`title exceeds maxCoreWidth (${displayWidth(trimmed)} > ${maxWidth}); asking model to shorten`);
++    const retryMsgs = [
++      ...messages,
++      { role: "assistant", content: [{ type: "text", text: trimmed }], timestamp: Date.now() },
++      {
++        role: "user",
++        content: [{
++          type: "text",
++          text: `Too long (${displayWidth(trimmed)} display columns > ${maxWidth}). Rewrite it as a complete, concise title within ${Math.floor(maxWidth / 2)} Chinese characters or ${maxWidth} ASCII columns without cutting off mid-phrase. Output ONLY the title.`,
++        }],
++        timestamp: Date.now(),
++      },
++    ];
++    try {
++      const shorter = (await call(retryMsgs)).trim();
++      if (shorter && !looksLikeResponse(shorter) && displayWidth(shorter) < displayWidth(trimmed)) {
++        return shorter;
++      }
++    } catch { /* keep original candidate */ }
++    return candidate;
++  };
++
+   let out = "";
+   try { out = await call(messages); } catch (e) { debugLog(`llm failed: ${e instanceof Error ? e.message : String(e)}`); }
+   if (!out) { // transient error -> one retry
+     try { out = await call(messages); } catch { /* give up below */ }
+   }
+-  if (out && !looksLikeResponse(out)) return out;
++  if (out && !looksLikeResponse(out)) return shortenIfNeeded(out);
+   if (out && correctionHint) {
+     debugLog(`output looks like a response (${out.slice(0, 60)}); corrective retry`);
+     messages.push({ role: "user", content: [{ type: "text", text: correctionHint }], timestamp: Date.now() });
+     try {
+       const out2 = await call(messages);
+-      if (out2 && !looksLikeResponse(out2)) return out2;
++      if (out2 && !looksLikeResponse(out2)) return shortenIfNeeded(out2);
+     } catch { /* fall through */ }
+   }
+   return "";
+@@ -256,13 +283,13 @@ async function llmOnce(rt: LlmRuntime, userContent: string, correctionHint?: str
+  * prevCore is passed empty and recent/prevTitle feed the prompt instead, so the
+  * model re-derives with the latest context (issue #1).
+  */
+-async function generateCore(rt: LlmRuntime, early: string, prevCore: string, recent = "", prevTitle = "", force = false, lang: TitleLang, evidence: WorkEvidence | null = null, signal?: AbortSignal): Promise<string | null> {
++async function generateCore(rt: LlmRuntime, early: string, prevCore: string, recent = "", prevTitle = "", force = false, lang: TitleLang, evidence: WorkEvidence | null = null, signal?: AbortSignal, maxWidth = MAX_CORE_WIDTH): Promise<string | null> {
+   if (!early) return null;
+   if (prevCore) return prevCore; // locked; no model call needed
+   const user = buildUserPrompt(force, lang, early, recent, prevTitle, evidence);
+   const core = await llmOnce(rt, user,
+     "Wrong: that was a sentence/response, not a title. Output ONLY a short noun-phrase title, nothing else.",
+-    signal, systemPromptFor(force, lang));
++    signal, systemPromptFor(force, lang), maxWidth);
+   return core || null;
+ }
+ 
+@@ -421,7 +448,7 @@ async function runAutoRename(pi: ExtensionAPI, ctx: ExtensionContext, opts: { fo
+     const safeEarly = redact(early);
+     const promptForce = Boolean(opts.force) || rederive;
+     const recent = promptForce ? redact(latestSelection(userMsgs)) : "";
+-    coreRaw = await generateCore(rt, safeEarly, locked ? prevCore : "", recent, promptForce ? redact(prevCore) : "", promptForce, config.lang, evidence, opts.signal);
++    coreRaw = await generateCore(rt, safeEarly, locked ? prevCore : "", recent, promptForce ? redact(prevCore) : "", promptForce, config.lang, evidence, opts.signal, cw);
+     if (!coreRaw && evidence && evidence.slug) {
+       coreRaw = slugToCore(evidence.slug); // mechanical fallback (D8), still gated below
+     }
+@@ -440,7 +467,7 @@ async function runAutoRename(pi: ExtensionAPI, ctx: ExtensionContext, opts: { fo
+ 
+   // trivialCore is already curated (fixed case, fixed width) — capTitle's
+   // lowercase normalization (D7) must not touch the mechanical core.
+-  const core = mechanical ? coreRaw : capTitle(locked && prevCore ? prevCore : coreRaw, MAX_TITLE_WORDS, cw);
++  const core = mechanical ? coreRaw : capTitle(locked && prevCore ? prevCore : coreRaw, effectiveMaxWords(cw), cw);
+   const title = composeTitle(core);
+ 
+   // Title is stable (core locked). Skip the write when nothing changed so the
+diff --git a/lib/auto-rename-core.ts b/lib/auto-rename-core.ts
+index 4c4a7a6..4265f72 100644
+--- a/lib/auto-rename-core.ts
++++ b/lib/auto-rename-core.ts
+@@ -45,12 +45,34 @@ export function blockText(content: unknown): string {
+     .trim();
+ }
+ 
++const SKILL_BLOCK_RE = /<skill\b[^>]*>[\s\S]*?<\/skill>/gi;
++const IMAGE_TAG_RE = /<image\b[^>]*>[\s\S]*?<\/image>/gi;
++const CLIPBOARD_IMAGE_MARKER_RE = /\S*pi-clipboard-\S*\.(?:png|jpe?g|webp|gif|bmp)[^\n]*提取图片\n?/gi;
++const MARKDOWN_DATA_IMAGE_RE = /!\[([^\]]*)\]\(data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+\)/gi;
++const RAW_DATA_IMAGE_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;
++const IMAGE_PLACEHOLDER_RE = /\[(?:image|img)(?:\s*#?\d+|\s*:\s*[^\]]+)?\]/gi;
++
++/** Strip machine-injected skill bodies and image/clipboard artifacts from user
++ *  messages so title derivation sees only what the user actually wrote. */
++export function sanitizeUserMessage(text: string): string {
++  return (text || "")
++    .replace(SKILL_BLOCK_RE, " ")
++    .replace(IMAGE_TAG_RE, " ")
++    .replace(CLIPBOARD_IMAGE_MARKER_RE, " ")
++    .replace(MARKDOWN_DATA_IMAGE_RE, (_m, alt: string) => (alt || "").trim())
++    .replace(RAW_DATA_IMAGE_RE, " ")
++    .replace(IMAGE_PLACEHOLDER_RE, " ")
++    .replace(/[ \t]+\n/g, "\n")
++    .replace(/\n{3,}/g, "\n\n")
++    .trim();
++}
++
+ /** Genuine user prompts in transcript order (assistant/tool output excluded). */
+ export function scanUserMessages(branch: any[]): string[] {
+   const msgs: string[] = [];
+   for (const entry of branch) {
+     if (entry?.type !== "message" || entry.message?.role !== "user") continue;
+-    const text = blockText(entry.message.content);
++    const text = sanitizeUserMessage(blockText(entry.message.content));
+     if (text) msgs.push(text);
+   }
+   return msgs;
+@@ -173,6 +195,19 @@ function charWidth(ch: string): number {
+   return WIDE_CHAR.test(ch) ? 2 : 1;
+ }
+ 
++/** Display-column width of a string (CJK/fullwidth = 2, ASCII = 1). */
++export function displayWidth(s: string): number {
++  let w = 0;
++  for (const ch of s || "") w += charWidth(ch);
++  return w;
++}
++
++/** Word cap scaled to the configured display-column budget so wider budgets
++ *  aren't artificially chopped by the narrow default MAX_TITLE_WORDS (5). */
++export function effectiveMaxWords(maxWidth: number): number {
++  return Math.max(MAX_TITLE_WORDS, Math.floor(maxWidth / 4));
++}
++
+ /** Truncate to a display-column budget (not JS string length), so a CJK core
+  * fits agent-board's name column the same way an ASCII core does. */
+ export function truncateDisplay(s: string, maxWidth: number): string {

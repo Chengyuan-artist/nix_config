@@ -40,7 +40,8 @@
       "leftWidgets": [
         "launcherButton",
         "workspaceSwitcher",
-        "focusedWindow"
+        "focusedWindow",
+        "piSessions"
       ],
       "centerWidgets": [
         "music",
@@ -233,5 +234,8 @@
     "mango"
   ],
   "osdInputMethodEnabled": false,
-  "motionDuration": 0
+  "motionDuration": 0,
+  "lockScreenBlurStrength": 80,
+  "wallpaperBackgroundColorMode": "black",
+  "blurWallpaperOnOverview": false
 }

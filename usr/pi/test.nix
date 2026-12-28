@@ -51,6 +51,8 @@ let
     ".pi/agent/extensions/pi-language-tutor"
     ".pi/agent/extensions/${agyPkgName}"
     ".pi/agent/extensions/pi-hermes-memory"
+    ".pi/agent/extensions/pi-heuristic-notify/index.ts"
+    ".pi/agent/extensions/pi-dms-sessions"
   ];
   expectedSkills = [
     ".pi/agent/skills/humanizer-zh"
@@ -107,6 +109,7 @@ lib.debug.throwTestFailures {
         && !(preMigration.home.file ? ".pi/agent/extensions/agy-env/index.ts")
         && !(preMigration.home.file ? ".pi/agent/env")
         && (preMigration.home.file ? ".pi/agent/auto-rename.json")
+        && (preMigration.home.file ? ".pi/agent/pi-heuristic-notify.json")
         && (preMigration.home.file ? ".pi/extensions-data/estebanforge/${agyPkgName}/direct-tools.txt")
         && (preMigration.home.file ? ".pi/extensions-data/estebanforge/${agyPkgName}/prompt-append.md")
         && (preMigration.home.sessionVariables.AGY_BIN or "") == preMigration.my.pi.agyBin

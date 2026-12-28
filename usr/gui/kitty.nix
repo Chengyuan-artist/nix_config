@@ -19,6 +19,9 @@
 
       map --allow-fallback=shifted,ascii kitty_mod+t new_tab_with_cwd
 
+      allow_remote_control socket-only
+      listen_on unix:/tmp/kitty
+
       globinclude dank-*.conf
     '';
   };

@@ -52,6 +52,9 @@ let
     ".pi/agent/extensions/${agyPkgName}"
     ".pi/agent/extensions/pi-hermes-memory"
   ];
+  expectedSkills = [
+    ".pi/agent/skills/humanizer-zh"
+  ];
 in
 lib.debug.throwTestFailures {
   failures = lib.runTests {
@@ -100,6 +103,7 @@ lib.debug.throwTestFailures {
     test-all-migrated-extensions-wired = {
       expr =
         lib.all (p: preMigration.home.file ? ${p}) expectedExtensions
+        && lib.all (p: preMigration.home.file ? ${p}) expectedSkills
         && !(preMigration.home.file ? ".pi/agent/extensions/agy-env/index.ts")
         && !(preMigration.home.file ? ".pi/agent/env")
         && (preMigration.home.file ? ".pi/agent/auto-rename.json")
@@ -119,6 +123,7 @@ lib.debug.throwTestFailures {
         && !(disabled.home.file ? ".pi/agent/settings.json")
         && !(disabled.home.file ? ".pi/agent/models.json")
         && !(lib.any (p: disabled.home.file ? ${p}) expectedExtensions)
+        && !(lib.any (p: disabled.home.file ? ${p}) expectedSkills)
         && disabled.my.syncthing.Gist-stignore == [ ];
       expected = true;
     };

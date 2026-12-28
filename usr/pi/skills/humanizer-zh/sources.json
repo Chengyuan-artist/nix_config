@@ -1,0 +1,18 @@
+{
+  "pins": {
+    "humanizer-zh": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "op7418",
+        "repo": "humanizer-zh"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "f4518a8eab97b8bfebc66a89d34320a89bef6930",
+      "url": "https://github.com/op7418/humanizer-zh/archive/f4518a8eab97b8bfebc66a89d34320a89bef6930.tar.gz",
+      "hash": "sha256-YeyxDdvZvMZHZeNdGQnjB1m8kpxUBpPZde/ZbGHPsl8="
+    }
+  },
+  "version": 7
+}

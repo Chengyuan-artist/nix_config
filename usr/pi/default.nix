@@ -10,6 +10,7 @@ in
     ./sync.nix
     ./providers.nix
     ./extensions
+    ./skills
   ];
 
   options.my.pi = {

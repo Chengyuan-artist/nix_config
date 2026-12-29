@@ -69,7 +69,7 @@ mode = "dark"
 enable_builtin_templates = true
 builtin_ids = [ "niri" ]
 
-[theme.templates.user.kitty]
-input_path = "/usr/share/noctalia/assets/templates/kitty/kitty.conf"
-output_path = "$XDG_CONFIG_HOME/kitty/themes/noctalia.conf"
-post_hook = "pkill -USR1 kitty >/dev/null 2>&1 || true"
+# [theme.templates.user.kitty]
+# input_path = "/usr/share/noctalia/assets/templates/kitty/kitty.conf"
+# output_path = "$XDG_CONFIG_HOME/kitty/themes/noctalia.conf"
+# post_hook = "pkill -USR1 kitty >/dev/null 2>&1 || true"

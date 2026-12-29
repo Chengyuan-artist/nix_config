@@ -1,6 +1,7 @@
 { pkgs, ... }: {
   programs.kitty = {
     enable = true;
+    themeFile = "tokyo_night_night";
 
     font = {
       name = "MesloLGS Nerd Font";
@@ -35,7 +36,7 @@
       tab_title_template        "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"
       active_tab_title_template "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"
 
-      globinclude themes/noctalia.conf
+      # globinclude themes/noctalia.conf
     '';
   };
 

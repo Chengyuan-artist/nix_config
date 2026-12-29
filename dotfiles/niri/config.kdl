@@ -108,7 +108,7 @@ input {
 // https://github.com/YaLTeR/niri/wiki/Configuration:-Layout
 layout {
     // Set gaps around windows in logical pixels.
-    gaps 4
+    gaps 0
     background-color "transparent"
     // When to center a column when changing focus, options are:
     // - "never", default behavior, focusing an off-screen column will keep at the left
@@ -145,7 +145,7 @@ layout {
     // Alternatively, you can override it with a window rule called
     // `draw-border-with-background`.
     focus-ring {
-        width 2
+        off
     }
     border {
         off
@@ -155,10 +155,9 @@ layout {
         urgent-color   "#cc4444"      // Softer red
     }
     shadow {
-        softness 30
-        spread 5
-        offset x=0 y=5
-        color "#0007"
+        on
+        spread 2
+        offset x=2 y=2
     }
     struts {
     }
@@ -226,8 +225,6 @@ animations {
 // Find more information on the wiki:
 // https://github.com/YaLTeR/niri/wiki/Configuration:-Window-Rules
 window-rule {
-    geometry-corner-radius 12
-    clip-to-geometry true
     tiled-state true
     draw-border-with-background false
 }
@@ -289,6 +286,12 @@ window-rule {
     match app-id=r#"firefox$"# title="^Picture-in-Picture$"
     match app-id="zoom"
     open-floating true
+}
+// 非聚焦窗口使用大圆角，聚焦窗口保持直角以突出视觉焦点
+window-rule {
+    match is-focused=false
+    clip-to-geometry true
+    geometry-corner-radius 64
 }
 debug {
     honor-xdg-activation-with-invalid-serial

@@ -8,9 +8,15 @@ margin_ends = 0
 padding = 8
 widget_spacing = 4
 background_opacity = 1.0
-start = [ "launcher", "workspaces", "active_window", "pi_sessions" ]
+start = [ "launcher", "taskbar", "pi_sessions" ]
 center = [ "media", "clock", "weather" ]
 end = [ "tray", "clipboard", "cpu", "ram", "notifications", "battery", "control-center" ]
+
+[widget.taskbar]
+group_by_workspace = true
+hide_empty_workspaces = true
+show_workspace_label = false
+workspace_group_inactive_border_color = "surface"
 
 [widget.pi_sessions]
 type = "local/pi-sessions:widget"

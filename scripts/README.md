@@ -14,11 +14,9 @@
 ```
 ~/.config/nixpkgs/
 ├── dotfiles/                       # 只放要版本控制、要被链接的文件
-│   ├── niri/
-│   │   ├── config.kdl
-│   │   └── binds.kdl
-│   └── noctalia/
-│       └── config.toml
+│   └── niri/
+│       ├── config.kdl
+│       └── binds.kdl
 └── scripts/
     └── link-dotfiles.sh            # 链接脚本
 ```
@@ -43,6 +41,6 @@
 
 - 少数程序保存配置时用"临时文件 + rename"的原子写，会把软链接替换成真文件。
   这种情况登录时重跑脚本即可修复；加 `--sync-back` 还能把新内容写回仓库，
-  避免丢改动。Noctalia 将运行时 GUI 改动写入 `~/.local/state/noctalia/settings.toml`，
-  不会覆盖 `~/.config/noctalia/config.toml` 软链接。
+  避免丢改动。Noctalia 的 `config.toml` 已由 Home Manager（`usr/gui/noctalia`）生成，
+  运行时 GUI 改动写入 `~/.local/state/noctalia/settings.toml`，不会覆盖该软链接。
 - 软链接使用绝对路径，仓库位置变动需重跑脚本。

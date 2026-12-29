@@ -20,8 +20,8 @@ export function createSender(exec: SenderExec = execFile as unknown as SenderExe
     running = new Promise<void>((resolve) => {
       try {
         exec(
-          "dms",
-          ["ipc", "call", "piSessions", event, JSON.stringify(payload)],
+          "noctalia",
+          ["msg", "plugin", "local/pi-sessions:service", "all", event, JSON.stringify(payload)],
           { timeout: 1_000, killSignal: "SIGKILL", maxBuffer: 8_192 },
           () => resolve(),
         );

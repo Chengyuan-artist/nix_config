@@ -66,6 +66,17 @@ input {
         numlock
     }
 
+    mouse {
+        accel-speed 0.0
+    }
+
+    touchpad {
+        tap
+        accel-speed 0.0
+        natural-scroll
+        dwt
+    }
+
     trackpoint {
         // off
         // natural-scroll
@@ -97,6 +108,7 @@ input {
 // https://github.com/YaLTeR/niri/wiki/Configuration:-Layout
 layout {
     // Set gaps around windows in logical pixels.
+    gaps 4
     background-color "transparent"
     // When to center a column when changing focus, options are:
     // - "never", default behavior, focusing an off-screen column will keep at the left
@@ -132,9 +144,12 @@ layout {
     //
     // Alternatively, you can override it with a window rule called
     // `draw-border-with-background`.
+    focus-ring {
+        width 2
+    }
     border {
         off
-        width 4
+        width 2
         active-color   "#707070"      // Neutral gray
         inactive-color "#d0d0d0"      // Light gray
         urgent-color   "#cc4444"      // Softer red
@@ -148,8 +163,13 @@ layout {
     struts {
     }
 }
+cursor {
+    xcursor-theme "Adwaita"
+    xcursor-size 24
+}
+
 layer-rule {
-    match namespace="^quickshell$"
+    match namespace="^noctalia-background-.*$"
     place-within-backdrop true
 }
 overview {
@@ -205,6 +225,22 @@ animations {
 // Window rules let you adjust behavior for individual windows.
 // Find more information on the wiki:
 // https://github.com/YaLTeR/niri/wiki/Configuration:-Window-Rules
+window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
+    tiled-state true
+    draw-border-with-background false
+}
+window-rule {
+    match app-id="^org\\.gnome\\.Loupe$"
+    match app-id="^com\\.gabm\\.satty$"
+    open-floating true
+}
+window-rule {
+    match app-id="^dev\\.noctalia\\.Noctalia$"
+    open-floating true
+    default-column-width { fixed 1080; }
+}
 // Work around WezTerm's initial configure bug
 // by setting an empty default-column-width.
 window-rule {
@@ -260,6 +296,9 @@ debug {
 
 // Override to disable super+tab
 recent-windows {
+    highlight {
+        corner-radius 12
+    }
     binds {
         Alt+Tab         { next-window scope="output"; }
         Alt+Shift+Tab   { previous-window scope="output"; }
@@ -268,15 +307,8 @@ recent-windows {
     }
 }
 
-// Include dms files
-include optional=true "dms/colors.kdl"
-include optional=true "dms/layout.kdl"
-include optional=true "dms/alttab.kdl"
-include optional=true "dms/binds.kdl"
-include optional=true "dms/outputs.kdl"
-include optional=true "dms/cursor.kdl"
-include optional=true "dms/input.kdl"
-include "dms/windowrules.kdl"
+include "binds.kdl"
+include optional=true "noctalia.kdl"
 
 // 本机专属覆盖：该文件不纳入 git，其他机器上不存在（optional=true 会静默跳过）
 include optional=true "host.kdl"

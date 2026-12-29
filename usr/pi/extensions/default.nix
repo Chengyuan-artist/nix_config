@@ -10,6 +10,6 @@
     ./pi-antigravity-bridge
     ./pi-hermes-memory
     ./pi-heuristic-notify
-    ./pi-dms-sessions
+    ./pi-noctalia-sessions
   ];
 }

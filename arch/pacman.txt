@@ -2,7 +2,7 @@ base
 base-devel
 bluez
 bluez-utils
-dux-shell
+ddcutil
 efibootmgr
 fcitx5
 fcitx5-chinese-addons
@@ -15,15 +15,16 @@ gtkwave
 intel-ucode
 kitty
 less
+libnotify
 linux
 linux-firmware
 loupe
-matugen
 mermaid-cli
 nautilus
 networkmanager
 niri
 nix
+noctalia
 noto-fonts-cjk
 npm
 numactl
@@ -34,7 +35,6 @@ pipewire-alsa
 pipewire-pulse
 power-profiles-daemon
 riscv64-linux-gnu-gdb
-satty
 sddm
 strace
 sudo

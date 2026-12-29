@@ -9,5 +9,5 @@ let
   };
 in
 lib.mkIf config.my.pi.enable {
-  home.file.".pi/agent/extensions/pi-dms-sessions".source = src;
+  home.file.".pi/agent/extensions/pi-noctalia-sessions".source = src;
 }

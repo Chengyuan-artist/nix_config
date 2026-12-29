@@ -1,10 +1,11 @@
-// Derived from xieby1/pi-heuristic-notify, adapted for local Kitty TUI + DMS.
+// Derived from xieby1/pi-heuristic-notify, adapted for local Kitty TUI + Noctalia.
 // Changes vs upstream:
 // - Observes raw process.stdin via StdinBuffer + DECRQM (?1004$p) so fullscreen TUI
 //   focus tracking works without patching pi-coding-agent and cooperates with other
 //   extensions using DECSET 1004.
-// - Delivers notifications directly via `dms notify` (--app-name=Pi) with default
-//   expirySeconds = 0 so DMS keeps completion notifications visible until dismissed.
+// - Delivers notifications via `notify-send` (--app-name=Pi) over freedesktop D-Bus
+//   with default expirySeconds = 0 so Noctalia records history and keeps completion
+//   notifications visible until dismissed.
 // - Includes session/directory label in notification titles and also listens to
 //   native ui_prompt_start/ui_prompt_end events.
 
@@ -182,21 +183,21 @@ export async function deliverNotification(
   if (signal.aborted) return { ok: false, aborted: true };
   if (platform !== "linux") return { ok: false, error: "no supported notification backend" };
   try {
-    const result = await pi.exec("dms", [
-      "notify",
+    const result = await pi.exec("notify-send", [
       "--app-name=Pi",
       "--icon=utilities-terminal",
       `--urgency=${notification.urgency}`,
       `--expire-time=${Math.round(notification.expiryMs)}`,
+      "--",
       notification.title,
       notification.body,
     ], { signal });
     if (signal.aborted) return { ok: false, aborted: true };
     if (result.code === 0) return { ok: true };
-    return { ok: false, error: commandError("dms notify", result) };
+    return { ok: false, error: commandError("notify-send", result) };
   } catch (error) {
     if (signal.aborted) return { ok: false, aborted: true };
-    return { ok: false, error: `dms notify: ${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, error: `notify-send: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
@@ -257,12 +258,17 @@ export function buildQuestionNotification(
   };
 }
 
+export function isRexSession(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.TERM_PROGRAM === "rex" || Boolean(env.REX_BLOCK);
+}
+
 type Runtime = {
   now?: () => number;
   writeTerminal?: (data: string) => void;
   notify?: (notification: NotificationContent) => void | Promise<void>;
   schedule?: (delayMs: number, callback: () => void) => () => void;
   platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
   loadConfig?: () => ConfigResult;
   attachRawStdin?: boolean;
 };
@@ -278,6 +284,7 @@ export default function heuristicNotify(
 ): void {
   const now = runtime.now ?? Date.now;
   const write = runtime.writeTerminal ?? writeTerminal;
+  const env = runtime.env ?? process.env;
   const schedule = runtime.schedule ?? ((delayMs, callback) => {
     const timer = setTimeout(callback, delayMs);
     timer.unref?.();
@@ -536,7 +543,7 @@ export default function heuristicNotify(
         `Focus: ${focusState}; away ${awayMs === undefined ? "n/a" : formatDuration(awayMs)}; owns1004=${ownsFocus ? "yes" : "no"}`,
         `Run: ${runDurationMs === undefined ? "n/a" : formatDuration(runDurationMs)}`,
         `Pending delivery: ${cancelPending ? "yes" : "no"}`,
-        `Backend: dms notify`,
+        `Backend: notify-send`,
         `Suppression: ${suppression}`,
       ].join("\n"), "info");
     },
@@ -549,15 +556,22 @@ export default function heuristicNotify(
     resetRun();
     detachFocusListeners();
     activeCtx = ctx;
-    activeTui = ctx.mode === "tui";
+    activeTui = false;
     retryId = undefined;
     lastRunDurationMs = undefined;
     prompt = "";
 
-    if (!activeTui) {
+    if (ctx.mode !== "tui") {
       suppression = "non-tui session";
       return;
     }
+
+    if (isRexSession(env)) {
+      suppression = "rex session";
+      return;
+    }
+
+    activeTui = true;
 
     reportError = (message) => ctx.ui.notify(`pi-heuristic-notify: ${message}`, "error");
     const result = (runtime.loadConfig ?? loadConfig)();

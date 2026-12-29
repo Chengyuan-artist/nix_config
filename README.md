@@ -1,7 +1,7 @@
 # 我的nix配置
 
 目前我使用nix和home-manager管理kitty配置，neovim，字体以及其他用户态非gui应用。
-系统态以及gui应用使用archlinux的包管理器管理，配置文件（niri和dms）放入本仓库中使用git管理。
+系统态以及gui应用使用archlinux的包管理器管理，配置文件（niri和noctalia）放入本仓库中使用git管理。
 
 ## nix包管理
 首先安装nix，参考[nixos/download](https://nixos.org/download/)。
@@ -87,11 +87,14 @@ yay -S --needed - < arch/yay.txt
 
 按照[上述配置](#nix包管理)完成nix包的安装。
 
-### niri+dms
+### niri+noctalia
 
-使用`scripts/link-dotfiles.sh`为niri和dms配置建立指向仓库的软链接。
+使用`scripts/link-dotfiles.sh`为niri和noctalia配置建立指向仓库的软链接。
 
-让dms随niri启动：
+让noctalia随niri启动：
 ```bash
-systemctl --user add-wants niri.service dms.service
+install -d ~/.config/systemd/user
+sed 's/^# WantedBy=niri.service/WantedBy=niri.service/' /usr/share/noctalia/assets/noctalia.service > ~/.config/systemd/user/noctalia.service
+systemctl --user daemon-reload
+systemctl --user enable --now noctalia.service
 ```

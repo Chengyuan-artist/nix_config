@@ -18,28 +18,32 @@ const {
   continuousAwayMs,
   createFocusState,
   deliverNotification,
+  isRexSession,
   parseConfig,
   scanFocusInput,
 } = await import("./index.ts");
 
-function createHarness(initialNow = 1_000) {
+function createHarness(initialNow = 1_000, env = {}) {
   let currentNow = initialNow;
   const handlers = new Map();
   const eventListeners = new Map();
   const inputListeners = [];
   const notifications = [];
+  const uiNotifications = [];
   const terminalWrites = [];
   const timers = [];
 
   const commands = [];
+  const commandHandlers = new Map();
   const pi = {
     on(event, fn) {
       const list = handlers.get(event) ?? [];
       list.push(fn);
       handlers.set(event, list);
     },
-    registerCommand(name) {
+    registerCommand(name, def) {
       commands.push(name);
+      if (def?.handler) commandHandlers.set(name, def.handler);
     },
     events: {
       on(event, fn) {
@@ -64,7 +68,9 @@ function createHarness(initialNow = 1_000) {
       getSessionName: () => "demo-session",
     },
     ui: {
-      notify() {},
+      notify(message, level) {
+        uiNotifications.push({ message, level });
+      },
       onTerminalInput(fn) {
         inputListeners.push(fn);
         return () => {
@@ -84,6 +90,7 @@ function createHarness(initialNow = 1_000) {
       timers.push(item);
       return () => { item.cancelled = true; };
     },
+    env,
     loadConfig: () => ({ ok: true, config: DEFAULT_CONFIG }),
     attachRawStdin: false,
   });
@@ -104,10 +111,16 @@ function createHarness(initialNow = 1_000) {
     }
   };
 
-  return { emit, sendInput, advance, notifications, terminalWrites, commands, ctx };
+  const runCommand = async (name, args = "", customCtx = ctx) => {
+    const fn = commandHandlers.get(name);
+    assert.ok(fn, `command ${name} not registered`);
+    return await fn(args, customCtx);
+  };
+
+  return { emit, sendInput, advance, runCommand, notifications, uiNotifications, terminalWrites, commands, ctx };
 }
 
-test("default config uses persistent DMS expiry (0)", () => {
+test("default config uses persistent notification expiry (0)", () => {
   const parsed = parseConfig({});
   assert.equal(parsed.ok, true);
   assert.equal(parsed.config.expiryMs, 0);
@@ -168,6 +181,37 @@ test("suppresses notifications for non-tui sessions", async () => {
   assert.equal(h.terminalWrites.length, 0);
 });
 
+test("detects rex sessions via TERM_PROGRAM or REX_BLOCK", () => {
+  assert.equal(isRexSession({}), false);
+  assert.equal(isRexSession({ TERM_PROGRAM: "kitty" }), false);
+  assert.equal(isRexSession({ TERM_PROGRAM: "rex" }), true);
+  assert.equal(isRexSession({ REX_BLOCK: "block:01a2b7f5-a531-7a52-94d9-f3fc6c0ff651" }), true);
+  assert.equal(isRexSession({ TERM_PROGRAM: "tmux", REX_BLOCK: "block:nested" }), true);
+});
+
+test("suppresses notifications and focus queries inside rex sessions", async () => {
+  for (const env of [
+    { TERM_PROGRAM: "rex" },
+    { REX_BLOCK: "block:01a2b7f5-a531-7a52-94d9-f3fc6c0ff651" },
+  ]) {
+    const h = createHarness(1_000, env);
+    await h.emit("session_start");
+    await h.emit("before_agent_start", { prompt: "long task in rex" });
+    await h.emit("agent_start");
+    h.sendInput("\x1b[O");
+    h.advance(20_000);
+    await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+    await h.emit("agent_settled");
+
+    assert.equal(h.notifications.length, 0);
+    assert.equal(h.terminalWrites.length, 0);
+
+    await h.runCommand("notify-check");
+    assert.equal(h.uiNotifications.length, 1);
+    assert.match(h.uiNotifications[0].message, /Suppression: rex session/);
+  }
+});
+
 test("buildNotification handles failed outcome", () => {
   const n = buildNotification(
     { prompt: "run tests", runDurationMs: 65_000, outcome: "failed", label: "nix_config" },
@@ -177,7 +221,7 @@ test("buildNotification handles failed outcome", () => {
   assert.match(n.body, /1m 5s/);
 });
 
-test("registers notify-check without notify-test and delivers via dms notify", async () => {
+test("registers notify-check without notify-test and delivers via notify-send", async () => {
   const h = createHarness(1_000);
   assert.deepEqual(h.commands, ["notify-check"]);
 
@@ -195,13 +239,13 @@ test("registers notify-check without notify-test and delivers via dms notify", a
   );
   assert.deepEqual(res, { ok: true });
   assert.equal(execCalls.length, 1);
-  assert.equal(execCalls[0].cmd, "dms");
+  assert.equal(execCalls[0].cmd, "notify-send");
   assert.deepEqual(execCalls[0].args, [
-    "notify",
     "--app-name=Pi",
     "--icon=utilities-terminal",
     "--urgency=normal",
     "--expire-time=0",
+    "--",
     "Pi run complete · nix_config",
     "Duration: 12s",
   ]);

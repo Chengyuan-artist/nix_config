@@ -52,7 +52,7 @@ let
     ".pi/agent/extensions/${agyPkgName}"
     ".pi/agent/extensions/pi-hermes-memory"
     ".pi/agent/extensions/pi-heuristic-notify/index.ts"
-    ".pi/agent/extensions/pi-dms-sessions"
+    ".pi/agent/extensions/pi-noctalia-sessions"
   ];
   expectedSkills = [
     ".pi/agent/skills/humanizer-zh"

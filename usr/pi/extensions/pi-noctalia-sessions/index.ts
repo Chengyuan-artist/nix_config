@@ -69,7 +69,7 @@ export function kittyOrigin(env: NodeJS.ProcessEnv = process.env): KittyOrigin |
   return undefined;
 }
 
-export default function piDmsSessions(pi: ExtensionAPI) {
+export default function piNoctaliaSessions(pi: ExtensionAPI) {
   let sender: ReturnType<typeof createSender> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let context: ExtensionContext;

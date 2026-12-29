@@ -1,0 +1,23 @@
+id = "local/pi-sessions"
+name = "Pi Sessions"
+description = "Show live Kitty Pi TUI sessions in the bar and jump to their Kitty tab via Niri"
+version = "1.0.0"
+author = "local"
+plugin_api = 42
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+[[widget]]
+id = "widget"
+entry = "widget.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 460
+height = "content"
+max_height = 600
+keyboard_focus = "on_demand"
+capture_keys = ["Up", "Down", "Return", "KP_Enter", "Escape", "j", "k"]

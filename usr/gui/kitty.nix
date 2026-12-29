@@ -22,7 +22,20 @@
       allow_remote_control socket-only
       listen_on unix:/tmp/kitty
 
-      globinclude dank-*.conf
+      tab_bar_edge            top
+      tab_bar_style           powerline
+      tab_powerline_style     slanted
+      tab_bar_align           left
+      tab_bar_min_tabs        2
+      tab_bar_margin_width    0.0
+      tab_bar_margin_height   2.5 1.5
+      active_tab_font_style   bold
+      inactive_tab_font_style normal
+      tab_activity_symbol     " ● "
+      tab_title_template        "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"
+      active_tab_title_template "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"
+
+      globinclude themes/noctalia.conf
     '';
   };
 

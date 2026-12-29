@@ -1,7 +1,6 @@
 { ... }: {
   imports = [
     ./kitty.nix
-    ./dms-pi-sessions
-    #./dux-shell.nix
+    ./noctalia-pi-sessions
   ];
 }

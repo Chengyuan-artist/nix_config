@@ -225,6 +225,8 @@ animations {
 // Find more information on the wiki:
 // https://github.com/YaLTeR/niri/wiki/Configuration:-Window-Rules
 window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
     tiled-state true
     draw-border-with-background false
 }
@@ -287,7 +289,7 @@ window-rule {
     match app-id="zoom"
     open-floating true
 }
-// 非聚焦窗口使用大圆角，聚焦窗口保持直角以突出视觉焦点
+// 非聚焦窗口使用大圆角，聚焦窗口保留默认小圆角以突出视觉焦点
 window-rule {
     match is-focused=false
     clip-to-geometry true

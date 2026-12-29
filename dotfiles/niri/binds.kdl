@@ -12,10 +12,11 @@ binds {
     Mod+A hotkey-overlay-title="Pi Sessions" { spawn "noctalia" "msg" "panel-toggle" "local/pi-sessions:panel"; }
     Mod+Alt+L hotkey-overlay-title="Lock Screen" { spawn "noctalia" "msg" "session" "lock"; }
     Mod+Comma hotkey-overlay-title="Settings" { spawn "noctalia" "msg" "settings-toggle"; }
+    Mod+Ctrl+N hotkey-overlay-title="Notifications: Clear All" { spawn "sh" "-c" "noctalia msg notification-clear-active && noctalia msg notification-clear-history"; }
     Mod+M hotkey-overlay-title="System Monitor" { spawn "noctalia" "msg" "panel-toggle" "control-center" "system"; }
     Mod+N hotkey-overlay-title="Notification Center" { spawn "noctalia" "msg" "panel-toggle" "control-center" "notifications"; }
     Mod+Shift+D hotkey-overlay-title="Theme: Toggle Light/Dark" { spawn "noctalia" "msg" "theme-mode-toggle"; }
-    Mod+Shift+N hotkey-overlay-title="Notifications: Clear All" { spawn "sh" "-c" "noctalia msg notification-clear-active && noctalia msg notification-clear-history"; }
+    Mod+Shift+N hotkey-overlay-title="Notifications: Dismiss Active" { spawn "noctalia" "msg" "notification-clear-active"; }
     Mod+Space hotkey-overlay-title="Application Launcher" { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
     Mod+V hotkey-overlay-title="Clipboard Manager" { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
     Mod+Y hotkey-overlay-title="Browse Wallpapers" { spawn "noctalia" "msg" "panel-toggle" "wallpaper"; }

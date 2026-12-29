@@ -22,7 +22,8 @@ let
     ".pi/agent/auth.json" = "${cfg.vaultDir}/auth.json";
     ".pi/agent/extensions/sub2api-pi-codex" = "${cfg.vaultDir}/sub2api-pi-codex";
     ".config/pi-web/env" = "${cfg.vaultDir}/pi-web.env";
-    ".pi/agent/web-push.json" = "${cfg.vaultDir}/web-push.json";
+    # web-push每次都会重新生成，先考虑去掉
+    # ".pi/agent/web-push.json" = "${cfg.vaultDir}/web-push.json";
     ".gemini/antigravity-cli/antigravity-oauth-token" = "${cfg.vaultDir}/antigravity-oauth-token";
   };
 

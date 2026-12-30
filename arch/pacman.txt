@@ -10,6 +10,7 @@ fcitx5-configtool
 fuse2
 git
 gnome-calculator
+gnome-keyring
 grub
 gtkwave
 intel-ucode

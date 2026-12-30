@@ -98,6 +98,8 @@
       templates = {
         enable_builtin_templates = true;
         builtin_ids = [ "niri" ];
+        enable_community_templates = true;
+        community_ids = [ "fcitx5" ];
       };
     };
   };

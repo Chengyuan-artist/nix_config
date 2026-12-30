@@ -3,10 +3,12 @@
 // - Observes raw process.stdin via StdinBuffer + DECRQM (?1004$p) so fullscreen TUI
 //   focus tracking works without patching pi-coding-agent and cooperates with other
 //   extensions using DECSET 1004.
-// - Delivers notifications via `notify-send --print-id` (--app-name=Pi) over freedesktop
-//   D-Bus with default expirySeconds = 0 so Noctalia records history and keeps completion
-//   notifications visible until dismissed; dismisses active toasts via D-Bus
-//   CloseNotification (preserving Noctalia history) when the terminal regains focus.
+// - Delivers notifications via `busctl --user call ... org.freedesktop.Notifications.Notify`
+//   (app_name = "Pi") with default expirySeconds = null (expire_timeout = -1 so Noctalia
+//   applies its standard notification timeout and keeps history) and actions = ["default", ""]
+//   so Noctalia retains the ID in pendingDBusClose after timeout; calling CloseNotification
+//   when the terminal regains focus then closes any active toast AND marks the Pi history
+//   entry as read (clearing Noctalia's unread indicator while preserving history).
 // - Includes session/directory label in notification titles and also listens to
 //   native ui_prompt_start/ui_prompt_end events.
 
@@ -70,7 +72,7 @@ export type NotifyConfig = {
   minimumRunMs: number;
   minimumAwayMs: number;
   urgency: NotificationUrgency;
-  expiryMs: number;
+  expiryMs: number | null;
   showPrompt: boolean;
   notifyOnQuestion: boolean;
 };
@@ -79,7 +81,7 @@ export const DEFAULT_CONFIG: NotifyConfig = {
   minimumRunMs: 10_000,
   minimumAwayMs: 5_000,
   urgency: "normal",
-  expiryMs: 0,
+  expiryMs: null,
   showPrompt: true,
   notifyOnQuestion: true,
 };
@@ -96,6 +98,15 @@ function seconds(value: unknown, property: string, fallbackMs: number): number |
     : `${property} must be a finite non-negative number`;
 }
 
+function expirySeconds(value: unknown, fallbackMs: number | null): number | null | string {
+  if (value === undefined) return fallbackMs;
+  if (value === null || value === -1) return null;
+  const milliseconds = typeof value === "number" ? value * 1_000 : NaN;
+  return Number.isFinite(milliseconds) && (value as number) >= 0
+    ? milliseconds
+    : "expirySeconds must be null, -1, or a finite non-negative number";
+}
+
 export function parseConfig(values: Record<string, unknown>): ConfigResult {
   const minimumRunMs = seconds(values.minimumRunSeconds, "minimumRunSeconds", DEFAULT_CONFIG.minimumRunMs);
   if (typeof minimumRunMs === "string") return { ok: false, error: minimumRunMs };
@@ -103,7 +114,7 @@ export function parseConfig(values: Record<string, unknown>): ConfigResult {
   const minimumAwayMs = seconds(values.minimumAwaySeconds, "minimumAwaySeconds", DEFAULT_CONFIG.minimumAwayMs);
   if (typeof minimumAwayMs === "string") return { ok: false, error: minimumAwayMs };
 
-  const expiryMs = seconds(values.expirySeconds, "expirySeconds", DEFAULT_CONFIG.expiryMs);
+  const expiryMs = expirySeconds(values.expirySeconds, DEFAULT_CONFIG.expiryMs);
   if (typeof expiryMs === "string") return { ok: false, error: expiryMs };
 
   const urgency = values.urgency ?? DEFAULT_CONFIG.urgency;
@@ -163,7 +174,7 @@ export type NotificationContent = {
   title: string;
   body: string;
   urgency: NotificationUrgency;
-  expiryMs: number;
+  expiryMs: number | null;
 };
 
 type DeliveryResult =
@@ -175,10 +186,19 @@ function commandError(command: string, result: { code: number; stderr: string; s
   return `${command}: ${detail || `exit code ${result.code}`}`;
 }
 
+const NOTIFY_DBUS_SERVICE = "org.freedesktop.Notifications";
+const NOTIFY_DBUS_PATH = "/org/freedesktop/Notifications";
+const NOTIFY_DBUS_INTERFACE = "org.freedesktop.Notifications";
+const URGENCY_BYTE: Record<NotificationUrgency, number> = {
+  low: 0,
+  normal: 1,
+  critical: 2,
+};
+
 export function parseNotificationId(stdout: string): number | undefined {
-  const trimmed = stdout.trim();
-  if (!/^[1-9]\d*$/.test(trimmed)) return undefined;
-  const id = Number(trimmed);
+  const match = /^(?:u\s+)?([1-9]\d*)$/.exec(stdout.trim());
+  if (!match) return undefined;
+  const id = Number(match[1]);
   return Number.isSafeInteger(id) && id <= 0xffff_ffff ? id : undefined;
 }
 
@@ -191,25 +211,41 @@ export async function deliverNotification(
   if (signal.aborted) return { ok: false, aborted: true };
   if (platform !== "linux") return { ok: false, error: "no supported notification backend" };
   try {
-    const result = await pi.exec("notify-send", [
-      "--print-id",
-      "--app-name=Pi",
-      "--icon=utilities-terminal",
-      `--urgency=${notification.urgency}`,
-      `--expire-time=${Math.round(notification.expiryMs)}`,
+    const expireTimeout = notification.expiryMs === null
+      ? -1
+      : Math.min(Math.round(notification.expiryMs), 0x7fff_ffff);
+    const result = await pi.exec("busctl", [
+      "--user",
+      "call",
       "--",
+      NOTIFY_DBUS_SERVICE,
+      NOTIFY_DBUS_PATH,
+      NOTIFY_DBUS_INTERFACE,
+      "Notify",
+      "susssasa{sv}i",
+      "Pi",
+      "0",
+      "utilities-terminal",
       notification.title,
       notification.body,
+      "2",
+      "default",
+      "",
+      "1",
+      "urgency",
+      "y",
+      String(URGENCY_BYTE[notification.urgency]),
+      String(expireTimeout),
     ], { signal });
     if (signal.aborted) return { ok: false, aborted: true };
     if (result.code === 0) {
       const id = parseNotificationId(result.stdout);
       return id === undefined ? { ok: true } : { ok: true, id };
     }
-    return { ok: false, error: commandError("notify-send", result) };
+    return { ok: false, error: commandError("busctl", result) };
   } catch (error) {
     if (signal.aborted) return { ok: false, aborted: true };
-    return { ok: false, error: `notify-send: ${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, error: `busctl: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
@@ -220,19 +256,19 @@ export async function closeNotification(
 ): Promise<void> {
   if (platform !== "linux" || !Number.isSafeInteger(id) || id < 1 || id > 0xffff_ffff) return;
   try {
-    await pi.exec("gdbus", [
+    await pi.exec("busctl", [
+      "--user",
       "call",
-      "--session",
-      "--dest",
-      "org.freedesktop.Notifications",
-      "--object-path",
-      "/org/freedesktop/Notifications",
-      "--method",
-      "org.freedesktop.Notifications.CloseNotification",
+      "--",
+      NOTIFY_DBUS_SERVICE,
+      NOTIFY_DBUS_PATH,
+      NOTIFY_DBUS_INTERFACE,
+      "CloseNotification",
+      "u",
       String(id),
     ], { timeout: 2_000 });
   } catch {
-    // Best-effort: toast may already be dismissed or D-Bus unavailable.
+    // Best-effort: notification may already be closed or D-Bus unavailable.
   }
 }
 
@@ -607,7 +643,11 @@ export default function heuristicNotify(
       const focusState = !focus.observed ? "unknown" : focus.focused ? "focused" : "unfocused";
       const runDurationMs = runStart === undefined ? lastRunDurationMs : at - runStart;
       const expiryLabel = config
-        ? (config.expiryMs === 0 ? "persistent (0)" : formatDuration(config.expiryMs))
+        ? (config.expiryMs === null
+          ? "server default"
+          : config.expiryMs === 0
+            ? "persistent (0)"
+            : formatDuration(config.expiryMs))
         : "n/a";
       const configText = config
         ? `run >= ${formatDuration(config.minimumRunMs)}; away >= ${formatDuration(config.minimumAwayMs)}; urgency ${config.urgency}; expiry ${expiryLabel}; prompt ${config.showPrompt ? "shown" : "hidden"}; questions ${config.notifyOnQuestion ? "on" : "off"}`
@@ -619,7 +659,7 @@ export default function heuristicNotify(
         `Run: ${runDurationMs === undefined ? "n/a" : formatDuration(runDurationMs)}`,
         `Pending delivery: ${cancelPending ? "yes" : "no"}`,
         `Active toasts: ${activeNotificationIds.size ? [...activeNotificationIds].join(", ") : "none"}`,
-        `Backend: notify-send`,
+        `Backend: busctl (org.freedesktop.Notifications)`,
         `Suppression: ${suppression}`,
       ].join("\n"), "info");
     },

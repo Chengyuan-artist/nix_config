@@ -159,12 +159,27 @@ function createHarness(initialNow = 1_000, env = {}, runtimeOverrides = {}) {
   return { emit, sendInput, advance, flush, runCommand, notifications, closedIds, uiNotifications, terminalWrites, commands, ctx };
 }
 
-test("default config uses persistent notification expiry (0)", () => {
+test("default config uses server-default notification expiry (null) and accepts explicit overrides", () => {
   const parsed = parseConfig({});
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.config.expiryMs, 0);
+  assert.equal(parsed.config.expiryMs, null);
   assert.equal(parsed.config.minimumRunMs, 10_000);
   assert.equal(parsed.config.minimumAwayMs, 5_000);
+
+  const serverDefault = parseConfig({ expirySeconds: -1 });
+  assert.equal(serverDefault.ok, true);
+  assert.equal(serverDefault.config.expiryMs, null);
+
+  const explicit = parseConfig({ expirySeconds: 8 });
+  assert.equal(explicit.ok, true);
+  assert.equal(explicit.config.expiryMs, 8_000);
+
+  const persistent = parseConfig({ expirySeconds: 0 });
+  assert.equal(persistent.ok, true);
+  assert.equal(persistent.config.expiryMs, 0);
+
+  const invalid = parseConfig({ expirySeconds: -2 });
+  assert.equal(invalid.ok, false);
 });
 
 test("scanFocusInput tracks away duration across focus transitions", () => {
@@ -188,7 +203,7 @@ test("notifies after long run when away past threshold and includes session labe
 
   assert.equal(h.notifications.length, 1);
   assert.equal(h.notifications[0].title, "Pi run complete · demo-session");
-  assert.equal(h.notifications[0].expiryMs, 0);
+  assert.equal(h.notifications[0].expiryMs, null);
   assert.match(h.notifications[0].body, /refactor widget layout/);
 });
 
@@ -260,7 +275,7 @@ test("buildNotification handles failed outcome", () => {
   assert.match(n.body, /1m 5s/);
 });
 
-test("registers notify-check without notify-test and delivers via notify-send --print-id", async () => {
+test("registers notify-check without notify-test and delivers via busctl D-Bus Notify with default action", async () => {
   const h = createHarness(1_000);
   assert.deepEqual(h.commands, ["notify-check"]);
 
@@ -269,61 +284,112 @@ test("registers notify-check without notify-test and delivers via notify-send --
     {
       async exec(cmd, args) {
         execCalls.push({ cmd, args });
-        return { code: 0, stdout: "42\n", stderr: "" };
+        return { code: 0, stdout: "u 42\n", stderr: "" };
       },
     },
-    { title: "Pi run complete · nix_config", body: "Duration: 12s", urgency: "normal", expiryMs: 0 },
+    { title: "Pi run complete · nix_config", body: "Duration: 12s", urgency: "normal", expiryMs: null },
     new AbortController().signal,
     "linux",
   );
   assert.deepEqual(res, { ok: true, id: 42 });
   assert.equal(execCalls.length, 1);
-  assert.equal(execCalls[0].cmd, "notify-send");
+  assert.equal(execCalls[0].cmd, "busctl");
   assert.deepEqual(execCalls[0].args, [
-    "--print-id",
-    "--app-name=Pi",
-    "--icon=utilities-terminal",
-    "--urgency=normal",
-    "--expire-time=0",
+    "--user",
+    "call",
     "--",
+    "org.freedesktop.Notifications",
+    "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications",
+    "Notify",
+    "susssasa{sv}i",
+    "Pi",
+    "0",
+    "utilities-terminal",
     "Pi run complete · nix_config",
     "Duration: 12s",
+    "2",
+    "default",
+    "",
+    "1",
+    "urgency",
+    "y",
+    "1",
+    "-1",
+  ]);
+
+  const resExplicit = await deliverNotification(
+    {
+      async exec(cmd, args) {
+        execCalls.push({ cmd, args });
+        return { code: 0, stdout: "u 43\n", stderr: "" };
+      },
+    },
+    { title: "Pi run failed · nix_config", body: "Duration: 12s", urgency: "critical", expiryMs: 5_000 },
+    new AbortController().signal,
+    "linux",
+  );
+  assert.deepEqual(resExplicit, { ok: true, id: 43 });
+  assert.deepEqual(execCalls[1].args, [
+    "--user",
+    "call",
+    "--",
+    "org.freedesktop.Notifications",
+    "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications",
+    "Notify",
+    "susssasa{sv}i",
+    "Pi",
+    "0",
+    "utilities-terminal",
+    "Pi run failed · nix_config",
+    "Duration: 12s",
+    "2",
+    "default",
+    "",
+    "1",
+    "urgency",
+    "y",
+    "2",
+    "5000",
   ]);
 });
 
 test("parseNotificationId validates uint32 notification IDs", () => {
+  assert.equal(parseNotificationId("u 42\n"), 42);
   assert.equal(parseNotificationId("42\n"), 42);
-  assert.equal(parseNotificationId(" 4294967295 "), 4294967295);
+  assert.equal(parseNotificationId("u 4294967295 "), 4294967295);
+  assert.equal(parseNotificationId("u 0"), undefined);
   assert.equal(parseNotificationId("0"), undefined);
   assert.equal(parseNotificationId("-1"), undefined);
-  assert.equal(parseNotificationId("4294967296"), undefined);
+  assert.equal(parseNotificationId("u 4294967296"), undefined);
   assert.equal(parseNotificationId(""), undefined);
   assert.equal(parseNotificationId("not-an-id"), undefined);
 });
 
-test("closeNotification calls freedesktop D-Bus CloseNotification via gdbus", async () => {
+test("closeNotification calls freedesktop D-Bus CloseNotification via busctl", async () => {
   const execCalls = [];
   await closeNotification(
     {
       async exec(cmd, args, opts) {
         execCalls.push({ cmd, args, opts });
-        return { code: 0, stdout: "()\n", stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
       },
     },
     42,
     "linux",
   );
   assert.equal(execCalls.length, 1);
-  assert.equal(execCalls[0].cmd, "gdbus");
+  assert.equal(execCalls[0].cmd, "busctl");
   assert.deepEqual(execCalls[0].args, [
+    "--user",
     "call",
-    "--session",
-    "--dest",
+    "--",
     "org.freedesktop.Notifications",
-    "--object-path",
     "/org/freedesktop/Notifications",
-    "--method",
-    "org.freedesktop.Notifications.CloseNotification",
+    "org.freedesktop.Notifications",
+    "CloseNotification",
+    "u",
     "42",
   ]);
   assert.equal(execCalls[0].opts.timeout, 2_000);

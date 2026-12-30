@@ -231,6 +231,12 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
     heartbeat.unref();
   });
 
+  pi.on("input", (_event, ctx) => {
+    if (!sender || !unseen) return;
+    unseen = false;
+    publish(ctx);
+  });
+
   pi.on("agent_start", (_event, ctx) => {
     working = true;
     unseen = false;

@@ -26,9 +26,40 @@ local function loadSessions()
     return {}
 end
 
+local function countUnread(sessions)
+    local unseenCount = 0
+    local waitingCount = 0
+    for _, s in ipairs(sessions) do
+        if type(s) == "table" then
+            if s.state == "unseen" then
+                unseenCount = unseenCount + 1
+            elseif s.state == "waiting" and s.focused == false then
+                waitingCount = waitingCount + 1
+            end
+        end
+    end
+    return unseenCount, waitingCount
+end
+
+local function formatTooltip(count, unseenCount, waitingCount)
+    if count == 0 then
+        return "Pi Sessions (none)"
+    end
+    local details = { tostring(count) .. " active" }
+    if waitingCount > 0 then
+        table.insert(details, tostring(waitingCount) .. " waiting")
+    end
+    if unseenCount > 0 then
+        table.insert(details, tostring(unseenCount) .. " unread")
+    end
+    return "Pi Sessions (" .. table.concat(details, " · ") .. ")"
+end
+
 local function render()
     local sessions = loadSessions()
     local count = #sessions
+    local unseenCount, waitingCount = countUnread(sessions)
+    local unreadCount = unseenCount + waitingCount
     local children = {
         ui.glyph({
             name = "terminal",
@@ -62,12 +93,39 @@ local function render()
                 color = "on_surface_variant",
             }))
         end
+
+        if unreadCount > 0 then
+            local badgeColor = waitingCount > 0 and "warning" or "success"
+            local badgeIcon = waitingCount > 0 and "help-circle" or "bell-ringing"
+            table.insert(children, ui.row({
+                gap = 3,
+                align = "center",
+                paddingH = 6,
+                paddingV = 2,
+                radius = 999,
+                fill = badgeColor .. "/0.18",
+                border = badgeColor,
+                borderWidth = 1,
+            }, {
+                ui.glyph({
+                    name = badgeIcon,
+                    size = 12,
+                    color = badgeColor,
+                }),
+                ui.label({
+                    text = tostring(unreadCount),
+                    fontSize = 11,
+                    fontWeight = "bold",
+                    color = badgeColor,
+                }),
+            }))
+        end
     end
 
     barWidget.render(
         ui.row({ gap = 5, align = "center", paddingH = 4 }, children)
     )
-    barWidget.setTooltip(count == 0 and "Pi Sessions (none)" or ("Pi Sessions (" .. tostring(count) .. " active)"))
+    barWidget.setTooltip(formatTooltip(count, unseenCount, waitingCount))
 end
 
 function onClick()

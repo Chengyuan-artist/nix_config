@@ -2,15 +2,16 @@
 lib.mkIf config.my.pi.enable {
   home.file.".pi/agent/extensions/pi-heuristic-notify/index.ts".source = ./index.ts;
 
-  # Deep-merge default settings; expirySeconds = 0 keeps notifications pinned until
-  # manually dismissed and stored in Noctalia's notification history.
+  # Deep-merge default settings; expirySeconds = null omits --expire-time so Noctalia
+  # uses its standard notification timeout (auto-dismissing toasts consistently with
+  # other notifications while keeping them in notification history).
   yq-merge.".pi/agent/pi-heuristic-notify.json" = {
     generator = builtins.toJSON;
     expr = {
       minimumRunSeconds = 10;
       minimumAwaySeconds = 5;
       urgency = "normal";
-      expirySeconds = 0;
+      expirySeconds = null;
       showPrompt = true;
       notifyOnQuestion = true;
     };

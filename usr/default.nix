@@ -14,6 +14,7 @@
     pkgs.wget
     pkgs.curl
     pkgs.typst
+    pkgs.pandoc
     pkgs.drawio
     pkgs.xvfb-run
     pkgs.yq-go

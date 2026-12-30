@@ -68,7 +68,16 @@ home-manager switch
 pacman -S --needed - < arch/pacman.txt
 ```
 
-(备忘：sudo -> wheel分组, sddm配置 -> enable，蓝牙 -> enable bluetooth)。
+(备忘：sudo -> wheel分组, greetd配置 -> enable，蓝牙 -> enable bluetooth)。
+
+同步系统级 `/etc` 配置（将 `arch/etc/` 复制到 `/etc/`，如需按主机名覆盖可放在 `arch/hosts/<hostname>/etc/`）：
+```bash
+# 预览变更
+scripts/sync-etc.sh --dry-run
+
+# 实际同步（需要 sudo）
+scripts/sync-etc.sh
+```
 
 安装yay，参考[github/yay](https://github.com/Jguer/yay):
 ```bash

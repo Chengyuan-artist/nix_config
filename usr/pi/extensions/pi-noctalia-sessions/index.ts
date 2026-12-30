@@ -76,6 +76,7 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
   let kitty: KittyOrigin | undefined;
   let instanceId: string;
   let startedAt: number;
+  let lastUsedAt: number;
   let sequence = 0;
   let working = false;
   let waiting = false;
@@ -113,6 +114,7 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
       instanceId,
       sequence: ++sequence,
       startedAt,
+      lastUsedAt,
       pid: process.pid,
       kitty: kitty ?? null,
       sessionId: cleanText(ctx.sessionManager.getSessionId(), 128),
@@ -176,6 +178,7 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
 
     instanceId = randomUUID();
     startedAt = Date.now();
+    lastUsedAt = startedAt;
     sequence = 0;
     working = !ctx.isIdle();
     waiting = false;
@@ -206,9 +209,11 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
       }
       if (!watchingFocus || (data !== "\x1b[I" && data !== "\x1b[O")) return;
       const nextFocused = data === "\x1b[I";
-      const changed = focused !== nextFocused || (nextFocused && unseen);
+      const prevFocused = focused;
+      const changed = prevFocused !== nextFocused || (nextFocused && unseen);
       focused = nextFocused;
       if (nextFocused) unseen = false;
+      if (nextFocused || prevFocused !== false) lastUsedAt = Date.now();
       if (changed) publish();
     });
 
@@ -232,8 +237,9 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
   });
 
   pi.on("input", (_event, ctx) => {
-    if (!sender || !unseen) return;
+    if (!sender) return;
     unseen = false;
+    lastUsedAt = Date.now();
     publish(ctx);
   });
 
@@ -241,6 +247,7 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
     working = true;
     unseen = false;
     aborted = false;
+    lastUsedAt = Date.now();
     publish(ctx);
   });
 
@@ -249,25 +256,37 @@ export default function piNoctaliaSessions(pi: ExtensionAPI) {
     working = false;
     aborted = Boolean((event as { aborted?: boolean })?.aborted);
     unseen = !aborted && focused === false;
+    lastUsedAt = Date.now();
     publish(ctx);
   });
 
   pi.on("ui_prompt_start", (_event, ctx) => {
     waiting = true;
+    lastUsedAt = Date.now();
     publish(ctx);
   });
 
   pi.on("ui_prompt_end", (_event, ctx) => {
     waiting = false;
+    lastUsedAt = Date.now();
     publish(ctx);
   });
 
   pi.on("context", (_event, ctx) => publish(ctx));
   pi.on("turn_end", (_event, ctx) => publish(ctx));
-  pi.on("session_compact", (_event, ctx) => publish(ctx));
-  pi.on("session_tree", (_event, ctx) => publish(ctx));
+  pi.on("session_compact", (_event, ctx) => {
+    lastUsedAt = Date.now();
+    publish(ctx);
+  });
+  pi.on("session_tree", (_event, ctx) => {
+    lastUsedAt = Date.now();
+    publish(ctx);
+  });
   pi.on("session_info_changed", (_event, ctx) => publish(ctx));
-  pi.on("model_select", (_event, ctx) => publish(ctx));
+  pi.on("model_select", (_event, ctx) => {
+    lastUsedAt = Date.now();
+    publish(ctx);
+  });
 
   pi.on("session_shutdown", async () => {
     cleanupSession();

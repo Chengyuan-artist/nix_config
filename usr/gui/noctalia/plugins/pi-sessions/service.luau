@@ -86,11 +86,14 @@ local function sanitizeKitty(value)
     }, true
 end
 
-local function sanitizeSnapshot(value, previous)
+local function sanitizeSnapshot(value, previous, now)
     if not isValidIdentity(value) then
         return nil
     end
     if not isSafeInt(value.pid, 1) or not isSafeInt(value.startedAt, 0) then
+        return nil
+    end
+    if value.lastUsedAt ~= nil and not isSafeInt(value.lastUsedAt, 0) then
         return nil
     end
     if not isSafeText(value.sessionId, 256, false)
@@ -123,12 +126,27 @@ local function sanitizeSnapshot(value, previous)
         return nil
     end
 
+    local startedAt = previous and previous.value.startedAt or value.startedAt
+    local lastUsedAt = value.lastUsedAt
+    if lastUsedAt == nil then
+        if previous and previous.value then
+            local prev = previous.value
+            local changed = prev.state ~= value.state
+                or (value.focused == true and prev.focused ~= true)
+                or (prev.recentPrompt or "") ~= (value.recentPrompt or "")
+            lastUsedAt = changed and now or (prev.lastUsedAt or startedAt)
+        else
+            lastUsedAt = startedAt
+        end
+    end
+
     return {
         schema = 1,
         instanceId = value.instanceId,
         sequence = value.sequence,
         pid = value.pid,
-        startedAt = previous and previous.value.startedAt or value.startedAt,
+        startedAt = startedAt,
+        lastUsedAt = lastUsedAt,
         sessionId = value.sessionId,
         name = value.name,
         cwd = value.cwd,
@@ -164,10 +182,20 @@ local function buildSessionList()
         end
     end
     table.sort(list, function(a, b)
-        if a.startedAt == b.startedAt then
-            return a.instanceId < b.instanceId
+        local aDone = a.state == "unseen"
+        local bDone = b.state == "unseen"
+        if aDone ~= bDone then
+            return aDone
         end
-        return a.startedAt < b.startedAt
+        local aUsed = a.lastUsedAt or a.startedAt or 0
+        local bUsed = b.lastUsedAt or b.startedAt or 0
+        if aUsed ~= bUsed then
+            return aUsed > bUsed
+        end
+        if a.startedAt ~= b.startedAt then
+            return a.startedAt > b.startedAt
+        end
+        return a.instanceId < b.instanceId
     end)
     return list
 end
@@ -217,12 +245,13 @@ function onIpc(event, payload)
         if previous and parsed.sequence <= previous.value.sequence then
             return
         end
-        local clean = sanitizeSnapshot(parsed, previous)
+        local now = noctalia.nowMs()
+        local clean = sanitizeSnapshot(parsed, previous, now)
         if not clean then
             return
         end
         records[id] = {
-            receivedAt = noctalia.nowMs(),
+            receivedAt = now,
             stale = false,
             value = clean,
         }

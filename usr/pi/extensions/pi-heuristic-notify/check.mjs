@@ -1,11 +1,38 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { dirname, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+function findPiPackageJson() {
+  const candidates = [];
+  if (process.env.PI_PACKAGE_JSON) candidates.push(process.env.PI_PACKAGE_JSON);
+  try {
+    const piBin = execFileSync("which", ["pi"], { encoding: "utf8" }).trim();
+    if (piBin) {
+      const real = realpathSync(piBin);
+      candidates.push(resolve(dirname(real), "../lib/node_modules/pi-monorepo/package.json"));
+      try {
+        const text = readFileSync(real, "utf8");
+        const match = text.match(/\/nix\/store\/[^\s"']+-pi-coding-agent-[^\s"']+\/bin\/pi/);
+        if (match) {
+          candidates.push(resolve(dirname(match[0]), "../lib/node_modules/pi-monorepo/package.json"));
+        }
+      } catch {}
+    }
+  } catch {}
+  candidates.push("/usr/lib/pi-web/package.json");
+  return candidates.find((p) => existsSync(p)) ?? "/usr/lib/pi-web/package.json";
+}
+
+const piParentUrl = pathToFileURL(findPiPackageJson()).href;
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.startsWith("@earendil-works/")) {
-      return nextResolve(specifier, { ...context, parentURL: "file:///usr/lib/pi-web/package.json" });
+      return nextResolve(specifier, { ...context, parentURL: piParentUrl });
     }
     return nextResolve(specifier, context);
   },
@@ -15,20 +42,24 @@ const {
   default: heuristicNotify,
   DEFAULT_CONFIG,
   buildNotification,
+  closeNotification,
   continuousAwayMs,
   createFocusState,
   deliverNotification,
   isRexSession,
   parseConfig,
+  parseNotificationId,
   scanFocusInput,
 } = await import("./index.ts");
 
-function createHarness(initialNow = 1_000, env = {}) {
+function createHarness(initialNow = 1_000, env = {}, runtimeOverrides = {}) {
   let currentNow = initialNow;
+  let nextNotificationId = 100;
   const handlers = new Map();
   const eventListeners = new Map();
   const inputListeners = [];
   const notifications = [];
+  const closedIds = [];
   const uiNotifications = [];
   const terminalWrites = [];
   const timers = [];
@@ -84,7 +115,13 @@ function createHarness(initialNow = 1_000, env = {}) {
   heuristicNotify(pi, {
     now: () => currentNow,
     writeTerminal: (data) => terminalWrites.push(data),
-    notify: (n) => { notifications.push(n); },
+    notify: (n) => {
+      notifications.push(n);
+      return ++nextNotificationId;
+    },
+    closeNotification: (id) => {
+      closedIds.push(id);
+    },
     schedule: (delayMs, cb) => {
       const item = { at: currentNow + delayMs, cb, cancelled: false };
       timers.push(item);
@@ -93,6 +130,7 @@ function createHarness(initialNow = 1_000, env = {}) {
     env,
     loadConfig: () => ({ ok: true, config: DEFAULT_CONFIG }),
     attachRawStdin: false,
+    ...runtimeOverrides,
   });
 
   const emit = async (event, payload = {}, customCtx = ctx) => {
@@ -110,6 +148,7 @@ function createHarness(initialNow = 1_000, env = {}) {
       }
     }
   };
+  const flush = () => new Promise((resolvePromise) => setImmediate(resolvePromise));
 
   const runCommand = async (name, args = "", customCtx = ctx) => {
     const fn = commandHandlers.get(name);
@@ -117,7 +156,7 @@ function createHarness(initialNow = 1_000, env = {}) {
     return await fn(args, customCtx);
   };
 
-  return { emit, sendInput, advance, runCommand, notifications, uiNotifications, terminalWrites, commands, ctx };
+  return { emit, sendInput, advance, flush, runCommand, notifications, closedIds, uiNotifications, terminalWrites, commands, ctx };
 }
 
 test("default config uses persistent notification expiry (0)", () => {
@@ -221,7 +260,7 @@ test("buildNotification handles failed outcome", () => {
   assert.match(n.body, /1m 5s/);
 });
 
-test("registers notify-check without notify-test and delivers via notify-send", async () => {
+test("registers notify-check without notify-test and delivers via notify-send --print-id", async () => {
   const h = createHarness(1_000);
   assert.deepEqual(h.commands, ["notify-check"]);
 
@@ -230,17 +269,18 @@ test("registers notify-check without notify-test and delivers via notify-send", 
     {
       async exec(cmd, args) {
         execCalls.push({ cmd, args });
-        return { code: 0, stdout: "", stderr: "" };
+        return { code: 0, stdout: "42\n", stderr: "" };
       },
     },
     { title: "Pi run complete · nix_config", body: "Duration: 12s", urgency: "normal", expiryMs: 0 },
     new AbortController().signal,
     "linux",
   );
-  assert.deepEqual(res, { ok: true });
+  assert.deepEqual(res, { ok: true, id: 42 });
   assert.equal(execCalls.length, 1);
   assert.equal(execCalls[0].cmd, "notify-send");
   assert.deepEqual(execCalls[0].args, [
+    "--print-id",
     "--app-name=Pi",
     "--icon=utilities-terminal",
     "--urgency=normal",
@@ -249,4 +289,127 @@ test("registers notify-check without notify-test and delivers via notify-send", 
     "Pi run complete · nix_config",
     "Duration: 12s",
   ]);
+});
+
+test("parseNotificationId validates uint32 notification IDs", () => {
+  assert.equal(parseNotificationId("42\n"), 42);
+  assert.equal(parseNotificationId(" 4294967295 "), 4294967295);
+  assert.equal(parseNotificationId("0"), undefined);
+  assert.equal(parseNotificationId("-1"), undefined);
+  assert.equal(parseNotificationId("4294967296"), undefined);
+  assert.equal(parseNotificationId(""), undefined);
+  assert.equal(parseNotificationId("not-an-id"), undefined);
+});
+
+test("closeNotification calls freedesktop D-Bus CloseNotification via gdbus", async () => {
+  const execCalls = [];
+  await closeNotification(
+    {
+      async exec(cmd, args, opts) {
+        execCalls.push({ cmd, args, opts });
+        return { code: 0, stdout: "()\n", stderr: "" };
+      },
+    },
+    42,
+    "linux",
+  );
+  assert.equal(execCalls.length, 1);
+  assert.equal(execCalls[0].cmd, "gdbus");
+  assert.deepEqual(execCalls[0].args, [
+    "call",
+    "--session",
+    "--dest",
+    "org.freedesktop.Notifications",
+    "--object-path",
+    "/org/freedesktop/Notifications",
+    "--method",
+    "org.freedesktop.Notifications.CloseNotification",
+    "42",
+  ]);
+  assert.equal(execCalls[0].opts.timeout, 2_000);
+});
+
+test("dismisses active notification toast once when terminal regains focus", async () => {
+  const h = createHarness(1_000);
+  await h.emit("session_start");
+  await h.emit("before_agent_start", { prompt: "build firmware" });
+  await h.emit("agent_start");
+  h.sendInput("\x1b[O");
+  h.advance(12_000);
+  await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+  await h.emit("agent_settled");
+  await h.flush();
+
+  assert.equal(h.notifications.length, 1);
+  assert.deepEqual(h.closedIds, []);
+
+  h.sendInput("\x1b[I");
+  await h.flush();
+  assert.deepEqual(h.closedIds, [101]);
+
+  h.sendInput("\x1b[I");
+  await h.flush();
+  assert.deepEqual(h.closedIds, [101]);
+});
+
+test("dismisses notification even if focus returns while delivery is still in flight", async () => {
+  let resolveDelivery;
+  const h = createHarness(1_000, {}, {
+    notify: () => new Promise((resolvePromise) => {
+      resolveDelivery = resolvePromise;
+    }),
+  });
+  await h.emit("session_start");
+  await h.emit("before_agent_start", { prompt: "in-flight test" });
+  await h.emit("agent_start");
+  h.sendInput("\x1b[O");
+  h.advance(12_000);
+  await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+  await h.emit("agent_settled");
+
+  // User jumps to the window before notify-send prints the notification ID.
+  h.sendInput("\x1b[I");
+  assert.deepEqual(h.closedIds, []);
+
+  resolveDelivery(77);
+  await h.flush();
+  assert.deepEqual(h.closedIds, [77]);
+});
+
+test("dismisses multiple active notifications (question + completion) on focus and shutdown", async () => {
+  const h = createHarness(1_000);
+  await h.emit("session_start");
+  await h.emit("before_agent_start", { prompt: "deploy stack" });
+  await h.emit("agent_start");
+  h.sendInput("\x1b[O");
+  await h.emit("ui_prompt_start");
+  h.advance(6_000);
+  await h.emit("ui_prompt_end");
+  h.advance(6_000);
+  await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+  await h.emit("agent_settled");
+  await h.flush();
+
+  assert.equal(h.notifications.length, 2);
+  assert.deepEqual(h.closedIds, []);
+
+  await h.emit("session_shutdown");
+  assert.deepEqual(h.closedIds, [101, 102]);
+});
+
+test("dismisses active notification when user starts a new run or sends input", async () => {
+  const h = createHarness(1_000);
+  await h.emit("session_start");
+  await h.emit("before_agent_start", { prompt: "first task" });
+  await h.emit("agent_start");
+  h.sendInput("\x1b[O");
+  h.advance(12_000);
+  await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+  await h.emit("agent_settled");
+  await h.flush();
+
+  assert.deepEqual(h.closedIds, []);
+  await h.emit("input");
+  await h.flush();
+  assert.deepEqual(h.closedIds, [101]);
 });

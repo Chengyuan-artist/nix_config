@@ -3,9 +3,10 @@
 // - Observes raw process.stdin via StdinBuffer + DECRQM (?1004$p) so fullscreen TUI
 //   focus tracking works without patching pi-coding-agent and cooperates with other
 //   extensions using DECSET 1004.
-// - Delivers notifications via `notify-send` (--app-name=Pi) over freedesktop D-Bus
-//   with default expirySeconds = 0 so Noctalia records history and keeps completion
-//   notifications visible until dismissed.
+// - Delivers notifications via `notify-send --print-id` (--app-name=Pi) over freedesktop
+//   D-Bus with default expirySeconds = 0 so Noctalia records history and keeps completion
+//   notifications visible until dismissed; dismisses active toasts via D-Bus
+//   CloseNotification (preserving Noctalia history) when the terminal regains focus.
 // - Includes session/directory label in notification titles and also listens to
 //   native ui_prompt_start/ui_prompt_end events.
 
@@ -166,12 +167,19 @@ export type NotificationContent = {
 };
 
 type DeliveryResult =
-  | { ok: true }
+  | { ok: true; id?: number }
   | { ok: false; error?: string; aborted?: boolean };
 
 function commandError(command: string, result: { code: number; stderr: string; stdout: string }): string {
   const detail = (result.stderr || result.stdout).trim();
   return `${command}: ${detail || `exit code ${result.code}`}`;
+}
+
+export function parseNotificationId(stdout: string): number | undefined {
+  const trimmed = stdout.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return undefined;
+  const id = Number(trimmed);
+  return Number.isSafeInteger(id) && id <= 0xffff_ffff ? id : undefined;
 }
 
 export async function deliverNotification(
@@ -184,6 +192,7 @@ export async function deliverNotification(
   if (platform !== "linux") return { ok: false, error: "no supported notification backend" };
   try {
     const result = await pi.exec("notify-send", [
+      "--print-id",
       "--app-name=Pi",
       "--icon=utilities-terminal",
       `--urgency=${notification.urgency}`,
@@ -193,11 +202,37 @@ export async function deliverNotification(
       notification.body,
     ], { signal });
     if (signal.aborted) return { ok: false, aborted: true };
-    if (result.code === 0) return { ok: true };
+    if (result.code === 0) {
+      const id = parseNotificationId(result.stdout);
+      return id === undefined ? { ok: true } : { ok: true, id };
+    }
     return { ok: false, error: commandError("notify-send", result) };
   } catch (error) {
     if (signal.aborted) return { ok: false, aborted: true };
     return { ok: false, error: `notify-send: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+export async function closeNotification(
+  pi: ExtensionAPI,
+  id: number,
+  platform = process.platform,
+): Promise<void> {
+  if (platform !== "linux" || !Number.isSafeInteger(id) || id < 1 || id > 0xffff_ffff) return;
+  try {
+    await pi.exec("gdbus", [
+      "call",
+      "--session",
+      "--dest",
+      "org.freedesktop.Notifications",
+      "--object-path",
+      "/org/freedesktop/Notifications",
+      "--method",
+      "org.freedesktop.Notifications.CloseNotification",
+      String(id),
+    ], { timeout: 2_000 });
+  } catch {
+    // Best-effort: toast may already be dismissed or D-Bus unavailable.
   }
 }
 
@@ -265,7 +300,8 @@ export function isRexSession(env: NodeJS.ProcessEnv = process.env): boolean {
 type Runtime = {
   now?: () => number;
   writeTerminal?: (data: string) => void;
-  notify?: (notification: NotificationContent) => void | Promise<void>;
+  notify?: (notification: NotificationContent) => void | number | Promise<void | number | undefined>;
+  closeNotification?: (id: number) => void | Promise<void>;
   schedule?: (delayMs: number, callback: () => void) => () => void;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
@@ -293,6 +329,8 @@ export default function heuristicNotify(
   const attachRawStdin = runtime.attachRawStdin ?? true;
   const focus = createFocusState();
   const controllers = new Set<AbortController>();
+  const activeNotificationIds = new Set<number>();
+  let dismissEpoch = 0;
   let activeCtx: ExtensionContext | undefined;
   let config: NotifyConfig | undefined;
   let reportError: ((message: string) => void) | undefined;
@@ -330,11 +368,47 @@ export default function heuristicNotify(
       controllers.delete(controller);
     }
   };
-  const notify = runtime.notify ?? ((notification: NotificationContent) => {
+  const dismissOne = (id: number): Promise<void> => {
+    if (runtime.closeNotification) {
+      return Promise.resolve(runtime.closeNotification(id)).catch(() => {});
+    }
+    return closeNotification(pi, id, runtime.platform);
+  };
+  const dismissActiveNotifications = (): Promise<void> => {
+    dismissEpoch += 1;
+    if (activeNotificationIds.size === 0) return Promise.resolve();
+    const ids = [...activeNotificationIds];
+    activeNotificationIds.clear();
+    return Promise.all(ids.map((id) => dismissOne(id))).then(() => undefined);
+  };
+  const recordNotificationId = (id: number | undefined, epoch: number) => {
+    if (id === undefined) return;
+    if (epoch !== dismissEpoch || !activeTui || (focus.observed && focus.focused)) {
+      void dismissOne(id);
+      return;
+    }
+    activeNotificationIds.add(id);
+  };
+  const notify = (notification: NotificationContent) => {
+    const epoch = dismissEpoch;
+    if (runtime.notify) {
+      void Promise.resolve(runtime.notify(notification))
+        .then((id) => {
+          if (typeof id === "number") recordNotificationId(id, epoch);
+        })
+        .catch((error) => {
+          reportError?.(error instanceof Error ? error.message : String(error));
+        });
+      return;
+    }
     void send(notification).then((result) => {
-      if (!result.ok && !result.aborted) reportError?.(result.error ?? "unknown delivery failure");
+      if (result.ok) {
+        recordNotificationId(result.id, epoch);
+      } else if (!result.aborted) {
+        reportError?.(result.error ?? "unknown delivery failure");
+      }
     });
-  });
+  };
   const cancelEligibility = () => {
     cancelPending?.();
     cancelPending = undefined;
@@ -420,6 +494,7 @@ export default function heuristicNotify(
         question.suppressed = true;
       }
       suppression = "focused";
+      void dismissActiveNotifications();
     }
     scanFocusInput(data, focus, now());
     if (data.includes(`${ESC}[O`)) {
@@ -543,6 +618,7 @@ export default function heuristicNotify(
         `Focus: ${focusState}; away ${awayMs === undefined ? "n/a" : formatDuration(awayMs)}; owns1004=${ownsFocus ? "yes" : "no"}`,
         `Run: ${runDurationMs === undefined ? "n/a" : formatDuration(runDurationMs)}`,
         `Pending delivery: ${cancelPending ? "yes" : "no"}`,
+        `Active toasts: ${activeNotificationIds.size ? [...activeNotificationIds].join(", ") : "none"}`,
         `Backend: notify-send`,
         `Suppression: ${suppression}`,
       ].join("\n"), "info");
@@ -551,6 +627,7 @@ export default function heuristicNotify(
 
   pi.on("session_start", (_event, ctx) => {
     abortDeliveries();
+    void dismissActiveNotifications();
     cancelEligibility();
     clearQuestions();
     resetRun();
@@ -611,7 +688,10 @@ export default function heuristicNotify(
     }
   });
 
-  pi.on("input", () => cancelRetry());
+  pi.on("input", () => {
+    cancelRetry();
+    if (activeTui) void dismissActiveNotifications();
+  });
 
   pi.on("before_agent_start", (event, ctx) => {
     if (!activeTui) return;
@@ -623,6 +703,7 @@ export default function heuristicNotify(
     if (!activeTui) return;
     activeCtx = ctx;
     cancelEligibility();
+    void dismissActiveNotifications();
     runStart ??= now();
     suppression = "run in progress";
     agentEnded = false;
@@ -740,7 +821,7 @@ export default function heuristicNotify(
     }
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", async () => {
     activeTui = false;
     activeCtx = undefined;
     cancelEligibility();
@@ -752,6 +833,7 @@ export default function heuristicNotify(
     retryId = undefined;
     retryCompleted = false;
     abortDeliveries();
+    await dismissActiveNotifications();
     reportError = undefined;
     resetRun();
     detachFocusListeners();

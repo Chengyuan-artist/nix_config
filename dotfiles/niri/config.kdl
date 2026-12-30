@@ -317,4 +317,6 @@ include "binds.kdl"
 // 本机专属覆盖：该文件不纳入 git，其他机器上不存在（optional=true 会静默跳过）
 include optional=true "host.kdl"
 
-include "noctalia.kdl"
+// when installing noctalia for the fist time, the noctalia.kdl haven't been created yet
+// use optional=true to make niri pass the validation.
+include optional=true "noctalia.kdl"

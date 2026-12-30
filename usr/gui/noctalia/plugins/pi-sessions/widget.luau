@@ -4,9 +4,9 @@ local function statusColor(state)
     if state == "working" then
         return "primary"
     elseif state == "waiting" then
-        return "warning"
+        return "#d97706"
     elseif state == "unseen" then
-        return "success"
+        return "#16a34a"
     elseif state == "disconnected" then
         return "error"
     else
@@ -95,7 +95,8 @@ local function render()
         end
 
         if unreadCount > 0 then
-            local badgeColor = waitingCount > 0 and "warning" or "success"
+            local badgeColor = waitingCount > 0 and "#d97706" or "#16a34a"
+            local badgeFill = waitingCount > 0 and "#d977062e" or "#16a34a2e"
             local badgeIcon = waitingCount > 0 and "help-circle" or "bell-ringing"
             table.insert(children, ui.row({
                 gap = 3,
@@ -103,7 +104,7 @@ local function render()
                 paddingH = 6,
                 paddingV = 2,
                 radius = 999,
-                fill = badgeColor .. "/0.18",
+                fill = badgeFill,
                 border = badgeColor,
                 borderWidth = 1,
             }, {

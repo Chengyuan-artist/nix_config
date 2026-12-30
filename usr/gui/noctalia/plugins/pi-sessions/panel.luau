@@ -31,9 +31,9 @@ local function statusColor(state)
     if state == "working" then
         return "primary"
     elseif state == "waiting" then
-        return "warning"
+        return "#d97706"
     elseif state == "unseen" then
-        return "success"
+        return "#16a34a"
     elseif state == "disconnected" then
         return "error"
     else
@@ -319,7 +319,7 @@ render = function()
     panel.render(
         ui.column({ gap = 10, padding = 14 }, {
             header,
-            ui.scroll({ maxHeight = 520 }, {
+            ui.scroll({}, {
                 ui.column({ gap = 8 }, cards),
             }),
         })

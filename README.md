@@ -107,3 +107,29 @@ sed 's/^# WantedBy=niri.service/WantedBy=niri.service/' /usr/share/noctalia/asse
 systemctl --user daemon-reload
 systemctl --user enable --now noctalia.service
 ```
+
+## macOS配置
+
+`mac/default.nix` 是 macOS（Apple Silicon `aarch64-darwin`）的 Home Manager 入口，导入 `usr/basic.nix` 以及跨平台模块（`nvim-ext`、`yazi`、`fzf`、`npins`、`kitty` 与常用 CLI 工具），不包含 Wayland/Niri/systemd 等 Linux 专用配置。
+
+安装 Nix 与 Home Manager 后，将本仓库克隆到 `~/.config/nixpkgs` 并部署：
+```bash
+cd ~/.config/nixpkgs
+. ./scripts/main.sh
+home-manager switch -f ./mac
+```
+
+或在 `~/.config/home-manager/home.nix` 中导入，并按需覆写用户名、主目录或将 Kitty 改为 Homebrew 管理：
+```nix
+{
+  imports = [ ~/.config/nixpkgs/mac ];
+  # home.username = "...";
+  # home.homeDirectory = "/Users/...";
+  # programs.kitty.package = null;
+}
+```
+
+> 说明：
+> - 首次部署后待 Syncthing 同步完 `~/Gist`（含 `mihomo/base.json`、`Data/pi`、`Vault/pi`、`cachix/cachix.dhall`），再执行一次 `home-manager switch` 即可自动链接对应配置与凭据。
+> - `clash`、`syncthing` 与 `tailscaled-official` 在 macOS 上通过 `launchd` 用户代理自启，日志位于 `~/Library/Logs/`。
+> - 如需在 macOS 拉取 Cachix 缓存，修改 `/etc/nix/nix.conf` 后重启 daemon：`sudo launchctl kickstart -k system/org.nixos.nix-daemon`。

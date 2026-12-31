@@ -69,7 +69,7 @@
 
     shellAliases = {
       gst = "git status";
-      ssh="kitten ssh";
+      ssh = lib.mkDefault "kitten ssh";
     };
   };
 
@@ -112,7 +112,7 @@
     };
   };
 
-  fonts.fontconfig.enable = true;
+  fonts.fontconfig.enable = lib.mkDefault pkgs.stdenv.isLinux;
   home.packages = with pkgs; [
     zsh-completions
   ];

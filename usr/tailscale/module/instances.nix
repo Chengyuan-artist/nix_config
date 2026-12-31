@@ -32,6 +32,11 @@ let
         done
         exit 1
       '';
+      launchdStart = pkgs.writeShellScript "tailscaled-${suffix}-launchd" ''
+        ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg stateDir}
+        "${setRelayServerPort}" &
+        exec ${tailscaled-wrapped}/bin/tailscaled-${suffix}
+      '';
     in {
       packages = [
         tailscale-wrapped
@@ -56,6 +61,26 @@ let
           # The relay server port is a tailscale preference, not a tailscaled flag.
           # ExecStartPost can race the daemon socket on startup, so retry briefly.
           ExecStartPost = "${setRelayServerPort}";
+        };
+      };
+      launchdAgent = {
+        enable = true;
+        config = {
+          ProgramArguments = [ "${launchdStart}" ];
+          EnvironmentVariables = {
+            HTTPS_PROXY = "http://127.0.0.1:${toString config.proxyPort}";
+            HTTP_PROXY = "http://127.0.0.1:${toString config.proxyPort}";
+            https_proxy = "http://127.0.0.1:${toString config.proxyPort}";
+            http_proxy = "http://127.0.0.1:${toString config.proxyPort}";
+          };
+          RunAtLoad = true;
+          KeepAlive = {
+            Crashed = true;
+            SuccessfulExit = false;
+          };
+          ProcessType = "Background";
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/tailscaled-${suffix}.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/tailscaled-${suffix}.err.log";
         };
       };
       zshInit = ''
@@ -94,9 +119,17 @@ in {
       [ pkgs.tailscale ] ++ lib.concatMap (instance: instance.value.packages) instances
     );
 
-    systemd.user.services = lib.mkMerge (map (instance: {
-      "tailscaled-${instance.name}" = instance.value.service;
-    }) instances);
+    systemd.user.services = lib.mkIf pkgs.stdenv.isLinux (
+      lib.mkMerge (map (instance: {
+        "tailscaled-${instance.name}" = instance.value.service;
+      }) instances)
+    );
+
+    launchd.agents = lib.mkIf pkgs.stdenv.isDarwin (
+      lib.mkMerge (map (instance: {
+        "tailscaled-${instance.name}" = instance.value.launchdAgent;
+      }) instances)
+    );
 
     programs.zsh.initContent = lib.concatStringsSep "" (map (instance: instance.value.zshInit) instances);
   };

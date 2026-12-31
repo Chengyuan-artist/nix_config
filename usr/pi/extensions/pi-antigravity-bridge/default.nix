@@ -98,6 +98,7 @@ in
         ".pi/agent/extensions/${pkgName}".source = extRoot;
         ".pi/extensions-data/estebanforge/${pkgName}/direct-tools.txt".source = ./direct-tools.txt;
         ".pi/extensions-data/estebanforge/${pkgName}/prompt-append.md".source = ./prompt-append.md;
+      } // lib.optionalAttrs pkgs.stdenv.isLinux {
         # Ensure pi-web.service picks up AGY_BIN immediately on restart without relogin.
         ".config/systemd/user/pi-web.service.d/agy.conf".text = ''
           [Service]

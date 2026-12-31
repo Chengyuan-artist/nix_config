@@ -1,4 +1,5 @@
 { pkgs, ... }: let
+  openCmd = if pkgs.stdenv.isDarwin then "open" else "o";
   go-there = pkgs.writeScriptBin "go-there" /*bash*/ ''
     dir=$(dirname "$1")
     cd "$dir" || exit
@@ -35,8 +36,8 @@
     cd $(dirname "$FILE")
     FILE=$(basename "$FILE")
 
-    # move o and go-there to top
-    { echo o; echo go-there; allCmds | grep -vw o | grep -vw go-there; } | fzf \
+    # move ${openCmd} and go-there to top
+    { echo ${openCmd}; echo go-there; allCmds | grep -vw ${openCmd} | grep -vw go-there; } | fzf \
       --bind     "enter:execute(      bash -ic '{} \"$FILE\"'               )+accept" \
       --bind "alt-enter:execute(nohup bash -ic '{} \"$FILE\"' &> /dev/null &)+accept"
   '';

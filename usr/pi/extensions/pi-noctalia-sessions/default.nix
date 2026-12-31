@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   src = lib.fileset.toSource {
     root = ./.;
@@ -8,6 +8,6 @@ let
     ];
   };
 in
-lib.mkIf config.my.pi.enable {
+lib.mkIf (config.my.pi.enable && pkgs.stdenv.isLinux) {
   home.file.".pi/agent/extensions/pi-noctalia-sessions".source = src;
 }

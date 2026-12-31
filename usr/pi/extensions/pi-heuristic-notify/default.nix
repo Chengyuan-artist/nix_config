@@ -1,5 +1,5 @@
-{ config, lib, ... }:
-lib.mkIf config.my.pi.enable {
+{ config, lib, pkgs, ... }:
+lib.mkIf (config.my.pi.enable && pkgs.stdenv.isLinux) {
   home.file.".pi/agent/extensions/pi-heuristic-notify/index.ts".source = ./index.ts;
 
   # Deep-merge default settings; expirySeconds = null omits --expire-time so Noctalia

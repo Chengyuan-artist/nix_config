@@ -3,6 +3,7 @@ import hermes from './src/index.ts';
 
 const bridge = '@BRIDGE_ENTRY@';
 const envBin = '@ENV_BIN@';
+const nodeBin = '@NODE_BIN@';
 
 // Hermes' direct call has no routing ID. Use its existing fallback, never the foreground ACP driver.
 function reviewContext(ctx) {
@@ -32,7 +33,7 @@ export default function (pi) {
     exec(command, args, options) {
       if (!args?.[0]?.endsWith('/child-process-watchdog.mjs')) return pi.exec(command, args, options);
       // The packaged Bun Pi executable parses .mjs as a prompt instead of running the watchdog.
-      const node = process.versions.bun ? '/usr/bin/node' : command;
+      const node = process.versions.bun ? nodeBin : command;
       const model = args.indexOf('--model');
       const provider = model < 0 ? pi.getSettings().defaultProvider : args[model + 1].split('/')[0];
       if (provider !== 'antigravity') return pi.exec(node, args, options);

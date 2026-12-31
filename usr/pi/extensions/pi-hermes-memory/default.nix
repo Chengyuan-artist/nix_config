@@ -24,7 +24,8 @@ let
       mv "$dir/package.json.tmp" "$dir/package.json"
       substitute ${./hermes-review-wrapper.js} "$dir/index.js" \
         --replace-fail '@BRIDGE_ENTRY@' ${lib.escapeShellArg bridgeEntry} \
-        --replace-fail '@ENV_BIN@' ${lib.escapeShellArg "${pkgs.coreutils}/bin/env"}
+        --replace-fail '@ENV_BIN@' ${lib.escapeShellArg "${pkgs.coreutils}/bin/env"} \
+        --replace-fail '@NODE_BIN@' ${lib.escapeShellArg "${pkgs.nodejs}/bin/node"}
     '';
   };
 in

@@ -1,4 +1,4 @@
-{ pkgs, ... }: {
+{ pkgs, lib, ... }: {
   programs.kitty = {
     enable = true;
     themeFile = "tokyo_night_night";
@@ -37,6 +37,14 @@
       active_tab_title_template "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"
 
       # globinclude themes/noctalia.conf
+    '' + lib.optionalString pkgs.stdenv.isDarwin ''
+
+      map cmd+= change_font_size all +2.0
+      map cmd+shift+= change_font_size all +1.0
+      map cmd+- change_font_size all -2.0
+      map cmd+shift+- change_font_size all -1.0
+      map cmd+0 change_font_size all 0
+      map cmd+t new_tab_with_cwd
     '';
   };
 

@@ -1,11 +1,12 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
 
 {
-  home.username = "zcy";
-  home.homeDirectory =
+  home.username = lib.mkDefault "zcy";
+  home.homeDirectory = lib.mkDefault (
     if pkgs.stdenv.isDarwin
     then "/Users/zcy"
-    else "/home/zcy";
+    else "/home/zcy"
+  );
 
   home.stateVersion = "26.05"; # Please read the comment before changing.
 

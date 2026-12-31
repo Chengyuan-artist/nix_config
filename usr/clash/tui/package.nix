@@ -37,6 +37,6 @@ rustPlatform.buildRustPackage rec {
     homepage = "https://github.com/potoo0/mihomo-tui";
     license = lib.licenses.mit;
     mainProgram = "mihomo-tui";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.unix;
   };
 }

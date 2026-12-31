@@ -12,7 +12,4 @@
     socks5Port = 1066;
     relayServerPort = 40000;
   };
-
-  my.tailscale.devices = {
-  };
- }
+}

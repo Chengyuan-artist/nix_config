@@ -16,6 +16,7 @@
     ./nvim
     ./lazygit
     ./clash
+    ./ssh.nix
     ./tailscale
     ./zsh
     ./pi

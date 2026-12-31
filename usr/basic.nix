@@ -49,6 +49,11 @@
   programs.man.enable = true;
   programs.info.enable = true;
 
+  home.packages = [
+    pkgs.gdu
+    pkgs.nix-tree
+  ];
+
   # NIX_PATH check and export
   programs.zsh.initContent = ''
     . ${toString ../scripts/main.sh}

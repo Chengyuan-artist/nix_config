@@ -6,6 +6,7 @@
     ../usr/fzf.nix
     ../usr/npins
     ../usr/gui/kitty.nix
+    ../usr/gui/rex.nix
   ];
 
   home.packages = [

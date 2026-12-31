@@ -59,6 +59,21 @@
       # PATH
       export PATH=$PATH:~/.local/bin
 
+      # 用函数而非 `alias ssh="kitten ssh"`：
+      # Zsh 默认关闭 `complete_aliases`，补全时会先把别名展开为 `kitten ssh`，
+      # 从而走 `_comps[kitten]` 而非 `_comps[ssh]`；而 Kitty 上游 `_kitty` 补全脚本
+      # 既未在 `#compdef` 中注册 `kitten`，又因双层函数定义导致首次 Tab 无输出。
+      # 改为函数后 Zsh 不展开命令名，`ssh <Tab>` 直接走 `_ssh`（含 `tso.*` 补全），
+      # 无需开启全局 `complete_aliases`（否则会破坏 `gst` 等其他别名的补全），
+      # 并在未安装 Kitty 的环境（如服务器）下自动回落到原生 `ssh`。
+      ssh() {
+        if (( $+commands[kitten] )); then
+          kitten ssh "$@"
+        else
+          command ssh "$@"
+        fi
+      }
+
     ''
       (lib.mkAfter ''
         # 确保 atuin 接管 Ctrl-R（避免被 fzf 的 zsh integration 覆盖）
@@ -69,7 +84,6 @@
 
     shellAliases = {
       gst = "git status";
-      ssh = lib.mkDefault "kitten ssh";
     };
   };
 

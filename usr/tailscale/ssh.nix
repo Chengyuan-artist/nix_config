@@ -98,15 +98,6 @@ in {
   };
 
   programs.zsh.initContent = lib.mkAfter ''
-    # Register kitten completion upfront so `alias ssh="kitten ssh"` completes
-    # via _kitty -> _normal -p ssh -> _ssh without requiring `kitty <Tab>` first.
-    if (( $+commands[kitten] && $+functions[compdef] )); then
-      if autoload +X _kitty 2>/dev/null && [[ ''${functions[_kitty]:-} == *'compdef _kitty kitten'* ]]; then
-        _kitty
-      fi
-      compdef _kitty kitten
-    fi
-
     _tailscale_official_ssh_hosts() {
       local -a ts_hosts
       ts_hosts=( ''${(f)"$(${pkgs.coreutils}/bin/timeout 1s ${pkgs.tailscale}/bin/tailscale --socket ${socketPath} status --json 2>/dev/null \

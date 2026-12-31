@@ -19,12 +19,17 @@
     pkgs.xvfb-run
     pkgs.yq-go
     pkgs.cachix
+    pkgs.btop
   ];
 
   # https://home-manager.dev/manual/26.05/index.xhtml#sec-usage-gpu-sudo
   # Make nixpkgs programs able to use gpu. This method need sudo.
   # Method without sudo is NixGL, but it may have some issues when nix programs lanching native programs.
   targets.genericLinux.enable = true;
+
+  home.sessionVariables = {
+    LANG = "zh_CN.UTF-8";
+  };
 
   # 禁用 makepkg 默认生成 -debug 包
   home.file.".makepkg.conf".text = ''

@@ -10,16 +10,13 @@ in
 lib.mkIf config.my.pi.enable {
   home.file.".pi/agent/extensions/pi-auto-rename".source = pkg;
 
-  yq-merge.".pi/agent/auto-rename.json" = {
-    generator = builtins.toJSON;
-    expr = {
-      enabled = true;
-      model = "deepseek-jw/deepseek-flash";
-      firstAfterMin = 5;
-      repeatEveryMin = 3;
-      maxCoreWidth = 64;
-      debug = false;
-      lang = "auto";
-    };
+  home.file.".pi/agent/auto-rename.json".text = builtins.toJSON {
+    enabled = true;
+    model = "deepseek-jw/deepseek-flash";
+    firstAfterMin = 5;
+    repeatEveryMin = 3;
+    maxCoreWidth = 64;
+    debug = false;
+    lang = "auto";
   };
 }
